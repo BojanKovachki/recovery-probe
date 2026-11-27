@@ -1,5 +1,6 @@
 import type { StopReason } from '../process.mjs'
 import type { ClaimOutcome, CriteriaChange, ExecutionStatus } from './rules.mjs'
+import type { SetupRecord } from './setup-cache.mjs'
 
 /** Marks summary.json and verification.partial.json; readers of the older fields can ignore it. */
 export const VERIFICATION_SCHEMA = 'recovery-probe/verification@1'
@@ -31,6 +32,8 @@ export interface ClaimAttempt {
   log?: string
   /** The criteria the attempt ran with: the approved ones, even when the candidate changed them. */
   against?: 'approvedVersion'
+  /** It ran after a reused install was replaced by a fresh one, which the earlier attempts named. */
+  afterFreshSetup?: true
 }
 
 export interface Claim {
@@ -110,12 +113,16 @@ export interface VerificationRecord {
   coverage?: { uncovered: string[]; ignored: string[] }
   /** Changes for a person to review: the test files the candidate deleted, changed or added. */
   reviewSignals?: ReviewSignal[]
-  /** What commands ran with: Node, the platform, the variable names passed, and each side's lockfiles. */
+  /**
+   * What commands ran with: Node, the platform, the variable names passed, each side's
+   * lockfiles, and how each side's setup ran: fresh or reused, under which key, how long it took.
+   */
   environment?: {
     node: string
     platform: string
     envNames: string[]
     lockfiles: Record<'base' | 'candidate', Record<string, string>>
+    setup?: Partial<Record<'base' | 'candidate', SetupRecord>>
   }
   /** Gaps that concern the whole run, such as BASE_NOT_ON_REMOTE. */
   runGaps?: string[]

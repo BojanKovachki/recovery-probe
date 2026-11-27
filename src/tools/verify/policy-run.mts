@@ -1,5 +1,5 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { RunBudget } from '../../core/budget.mjs'
 import { changesSince, commitOf, PlanInputError } from '../plan/changes.mjs'
 import { checkOutSides, type Checkouts } from './checkout.mjs'
@@ -30,6 +30,7 @@ import { environmentOf, projectClaim } from './project-checks.mjs'
 import { validatePolicy, type Policy } from './policy.mjs'
 import { VerificationLog, type PendingClaim } from './record.mjs'
 import { decideRun } from './rules.mjs'
+import { defaultSetupCache } from './setup-cache.mjs'
 import { folderOf } from './side.mjs'
 import { coverageOf, testChanges } from './changed-files.mjs'
 import {
@@ -216,7 +217,7 @@ async function decide(
     claims,
     coverage,
     ...(tests ? { reviewSignals: tests.signals } : {}),
-    environment: await environmentOf(sides, policy?.env ?? []),
+    environment: await environmentOf(sides, policy?.env ?? [], context.setups),
   })
 }
 
@@ -231,6 +232,14 @@ const budgetOf = (
     policy?.budgets.cleanupReserveMs ?? 0,
     started,
   )
+
+/** Where installs are kept for reuse: the caller's folder or the default one; false: nowhere. */
+const setupCacheOf = async ({
+  setupCache,
+}: PolicyOptions): Promise<string | false> =>
+  setupCache === false
+    ? false
+    : resolve(setupCache ?? (await defaultSetupCache()))
 
 /** The registry as committed on the base and as the candidate has it. */
 async function registriesOf(sides: Sides): Promise<Registries> {
@@ -286,6 +295,7 @@ export async function verifyPolicy(
     budget,
     checkouts: () => (checkouts ??= checkOutSides(sides.root, commits)),
     setups: new Map(),
+    setupCache: await setupCacheOf(options),
   }
   try {
     return await summarizedEvenIfStopped(log, options.signal, () =>

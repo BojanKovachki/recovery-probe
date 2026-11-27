@@ -20,6 +20,7 @@ import { codeOf, evidenceFiles } from './plan-claims.mjs'
 import type { Policy, PolicyClaim, ProjectCheck } from './policy.mjs'
 import type { VerificationLog } from './record.mjs'
 import { decideClaim, type ClaimFacts } from './rules.mjs'
+import type { SideSetup } from './setup-cache.mjs'
 import type { VerifyEvent } from './side.mjs'
 import type { TestChanges } from './changed-files.mjs'
 import type { Claim, PolicyIdentity } from './types.mjs'
@@ -31,6 +32,11 @@ export interface PolicyOptions {
   base: string
   /** Lowers the policy's overall budget; it can never raise it. */
   budgetMs?: number
+  /**
+   * Where installs are kept for later runs to reuse, a folder in the temporary folder by
+   * default; false always runs setup fresh.
+   */
+  setupCache?: string | false
   /** Where the runs are kept; .recovery-probe/verify by default. */
   directory?: string
   runCommand?: CheckRunner
@@ -50,8 +56,10 @@ export interface PolicyContext {
   budget: RunBudget
   /** The base and candidate checkouts, made the first time a claim needs them. */
   checkouts(): Promise<Checkouts>
-  /** Each side's setup, run once before its first command or launch: why it failed, if it did. */
-  setups: Map<'base' | 'candidate', Promise<string | undefined>>
+  /** Each side's setup, run once before its first command or launch. */
+  setups: Map<'base' | 'candidate', Promise<SideSetup>>
+  /** Where installs are kept for reuse; false: always fresh. */
+  setupCache: string | false
   /** What the candidate did to the base's test files. */
   tests: TestChanges
 }
