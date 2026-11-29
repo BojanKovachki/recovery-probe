@@ -12,7 +12,16 @@ import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { isDeepStrictEqual } from 'node:util'
 import {
-  copyEntries,
+  collectFiles,
+  hashFiles,
+  placeFiles,
+  STORE,
+  storedNames,
+  storeFiles,
+  type FileMode,
+  type Hashes,
+} from './install-store.mjs'
+import {
   createdPaths,
   makeLinks,
   posix,
@@ -22,11 +31,20 @@ import {
 } from './install-tree.mjs'
 import { reusePlan, type ReusePlan, type SetupKey } from './setup-key.mjs'
 
+/** What an entry's manifest.json holds: the install's tree and each file's content hash. */
+interface Manifest {
+  paths: string[]
+  entries: Entry[]
+  hashes: Hashes
+  /** When the install's stored files were known to have their hashed content, in milliseconds. */
+  checkedAt: number
+}
+
 /** How one side's setup ran. */
 export interface SetupRecord {
-  /** `fresh`: the policy's setup ran; `reused`: a copy of an earlier setup's install was restored instead. */
+  /** `fresh`: the policy's setup ran; `reused`: an earlier setup's install was restored instead. */
   mode: 'fresh' | 'reused'
-  /** The whole setup: the copy, or the install and saving it. */
+  /** The whole setup: the restore, or the install and saving it. */
   durationMs: number
   /** The hash of `keyInputs`: an install is reused only under the same key. */
   key?: string
@@ -35,6 +53,8 @@ export interface SetupRecord {
   notReusable?: string
   /** What happened in the cache, such as the install saved or a damaged entry discarded. */
   cache?: string[]
+  /** How the install's files are in the checkout: read-only links to the store, or copies. */
+  files?: FileMode
   /** Why a reused install was replaced by a fresh one. */
   retried?: string
 }
@@ -78,7 +98,7 @@ export async function renameInto(from: string, to: string) {
   }
 }
 
-/** Removes a cache entry: renamed first, so no run copies from it while it goes. */
+/** Removes a cache entry: renamed first, so no run restores from it while it goes. */
 async function discard(cache: string, id: string) {
   const trash = join(cache, `.removing-${randomUUID()}`)
   try {
@@ -104,11 +124,12 @@ async function evict(cache: string) {
     Number(await readFile(join(cache, name, 'used'), 'utf8').catch(() => 0))
   const entries = await Promise.all(
     folders
-      .filter(({ name }) => !name.startsWith('.'))
+      .filter(({ name }) => !name.startsWith('.') && name !== STORE)
       .map(async ({ name }) => ({ name, used: await lastUse(name) })),
   )
-  for (const { name } of entries.sort((a, b) => b.used - a.used).slice(KEPT))
-    await discard(cache, name)
+  entries.sort((a, b) => b.used - a.used)
+  for (const { name } of entries.slice(KEPT)) await discard(cache, name)
+  let saving = false
   for (const { name } of folders.filter(({ name }) => name.startsWith('.'))) {
     const changed = (await stat(join(cache, name)).catch(() => undefined))
       ?.mtimeMs
@@ -116,35 +137,57 @@ async function evict(cache: string) {
       await rm(join(cache, name), { recursive: true, force: true }).catch(
         () => {},
       )
+    else saving ||= name.startsWith('.saving-')
   }
+  // A save in progress may have stored files that no manifest names yet.
+  if (saving) return
+  const kept = new Set<string>()
+  for (const { name } of entries.slice(0, KEPT)) {
+    const manifest = await readFile(join(cache, name, 'manifest.json'), 'utf8')
+      .then((text) => JSON.parse(text) as Manifest)
+      .catch(() => undefined)
+    if (manifest)
+      for (const name of storedNames(manifest.entries, manifest.hashes))
+        kept.add(name)
+  }
+  await collectFiles(cache, kept)
 }
 
 /**
- * Saves the install setup made in `checkout`, before anything else ran there. The entry is
- * written under a temporary name and renamed into place, so it's either complete or absent.
+ * Saves the install setup made in `checkout`, before anything else ran there: its files go to
+ * the store, and its manifest is written under a temporary name and renamed into place, so an
+ * entry is either complete or absent.
  */
-async function save(cache: string, plan: ReusePlan, checkout: string) {
+async function save(
+  cache: string,
+  plan: ReusePlan,
+  { checkout, copies }: { checkout: string; copies: boolean },
+): Promise<{ note: string; files?: FileMode }> {
   const paths = await createdPaths(checkout)
   const entries = await snapshot(checkout, paths)
-  await mkdir(cache, { recursive: true })
+  const hashes = await hashFiles(checkout, entries)
   const temporary = join(cache, `.saving-${randomUUID()}`)
+  await mkdir(temporary, { recursive: true })
   try {
-    await copyEntries(entries, checkout, join(temporary, 'tree'))
-    const copied = await snapshot(join(temporary, 'tree'), paths)
-    const files = entries.filter(([, type]) => type !== 'link')
-    if (!isDeepStrictEqual(copied, files))
-      throw new Error('the copy differs from the install')
+    const files = await storeFiles(cache, checkout, {
+      entries,
+      hashes,
+      copies,
+    })
+    const manifest: Manifest = {
+      paths,
+      entries,
+      hashes,
+      checkedAt: Date.now(),
+    }
     const saved = { key: plan.key, origin: checkout, savedAt: new Date() }
-    await writeFile(
-      join(temporary, 'manifest.json'),
-      JSON.stringify({ paths, entries }),
-    )
+    await writeFile(join(temporary, 'manifest.json'), JSON.stringify(manifest))
     await writeFile(join(temporary, 'key.json'), JSON.stringify(saved, null, 2))
     await markUsed(temporary)
     if (!(await renameInto(temporary, join(cache, plan.id))))
-      return 'another run saved the same install first'
+      return { note: 'another run saved the same install first', files }
     await evict(cache)
-    return 'saved'
+    return { note: 'saved', files }
   } finally {
     await rm(temporary, { recursive: true, force: true, maxRetries: 5 })
   }
@@ -152,10 +195,10 @@ async function save(cache: string, plan: ReusePlan, checkout: string) {
 
 /** Restores a saved install into `checkout`: where it was made, or why there was none to use. */
 async function restore(
-  cache: string,
+  { cache, copies }: { cache: string; copies: boolean },
   plan: ReusePlan,
   checkout: string,
-): Promise<{ origin: string } | { note?: string }> {
+): Promise<{ origin: string; files: FileMode } | { note?: string }> {
   const entry = join(cache, plan.id)
   const saved = await readFile(join(entry, 'key.json'), 'utf8').catch(
     () => undefined,
@@ -169,17 +212,16 @@ async function restore(
     }
     if (!isDeepStrictEqual(key, plan.key))
       throw new Error('its key differs from this one')
-    const manifest = JSON.parse(
+    const manifest: Manifest = JSON.parse(
       await readFile(join(entry, 'manifest.json'), 'utf8'),
     )
     paths = manifest.paths
-    const entries: Entry[] = manifest.entries
-    await copyEntries(entries, join(entry, 'tree'), checkout)
-    await makeLinks(entries, checkout)
-    if (!isDeepStrictEqual(await snapshot(checkout, paths), entries))
-      throw new Error("the restored copy doesn't match its manifest")
+    const files = await placeFiles(cache, checkout, manifest, copies)
+    await makeLinks(manifest.entries, checkout)
+    if (!isDeepStrictEqual(await snapshot(checkout, paths), manifest.entries))
+      throw new Error("the restored install doesn't match its manifest")
     await markUsed(entry)
-    return { origin }
+    return { origin, files }
   } catch (error) {
     await removeAll(
       checkout,
@@ -197,6 +239,8 @@ interface SetupInputs {
   env: Record<string, string>
   /** False: always install fresh. */
   cache: string | false
+  /** Copies instead of read-only links, for checks that write installed files. */
+  copies: boolean
   commit: { root: string; treeish: string }
 }
 
@@ -230,7 +274,7 @@ async function planFor(
 
 /**
  * Sets up `checkout` by restoring a saved install when one with the same key exists, else by
- * `install`, saving its result for later runs. A reused install is used only if its restored copy
+ * `install`, saving its result for later runs. A reused install is used only if what was restored
  * matches its manifest; anything else means a fresh install.
  */
 export async function setUpSide(
@@ -251,33 +295,48 @@ export async function setUpSide(
   }
   const { cache, id } = plan
   const keyed = { key: id, keyInputs: plan.key }
-  const restored = await restore(cache, plan, checkout)
-  if ('origin' in restored)
+  const restored = await restore(
+    { cache, copies: inputs.copies },
+    plan,
+    checkout,
+  )
+  if ('origin' in restored) {
+    const { origin, files } = restored
     return {
-      record: { mode: 'reused', durationMs: durationMs(), ...keyed },
+      record: { mode: 'reused', durationMs: durationMs(), ...keyed, files },
       reused: {
-        origin: restored.origin,
+        origin,
         refuse: (reason) => writeFile(refusalFile(cache, id), reason),
       },
     }
+  }
   const notes = 'note' in restored && restored.note ? [restored.note] : []
   const failure = await install()
-  if (!failure)
-    notes.push(
-      await save(cache, plan, checkout).catch(
-        (error) => `not saved: ${messageOf(error)}`,
-      ),
-    )
+  const saved = failure
+    ? undefined
+    : await saveOrSay(plan, { checkout, copies: inputs.copies })
+  if (saved) notes.push(saved.note)
   return {
     failure,
     record: {
       mode: 'fresh',
       durationMs: durationMs(),
       ...keyed,
+      ...(saved?.files ? { files: saved.files } : {}),
       ...(notes.length ? { cache: notes } : {}),
     },
   }
 }
+
+/** Saves the fresh install, or says why it wasn't saved. */
+const saveOrSay = (
+  plan: ReusePlan & { cache: string },
+  where: { checkout: string; copies: boolean },
+) =>
+  save(plan.cache, plan, where).catch((error) => ({
+    note: `not saved: ${messageOf(error)}`,
+    files: undefined,
+  }))
 
 /** Whether a failed attempt's output names the folder a reused install was made in. */
 export function namesOrigin(output: string, origin: string) {

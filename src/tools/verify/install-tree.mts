@@ -1,6 +1,5 @@
-import { constants, type Dirent } from 'node:fs'
+import { type Dirent } from 'node:fs'
 import {
-  copyFile,
   lstat,
   mkdir,
   readdir,
@@ -12,16 +11,17 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { git } from '../repair/workspace.mjs'
 
-/** A folder, a file and its size, or a link and where inside the checkout it points. */
+/** A folder, a file with its size and whether it can run, or a link and where inside the checkout it points. */
 export type Entry =
   | [path: string, type: 'dir']
-  | [path: string, type: 'file', size: number]
+  | [path: string, type: 'file', size: number, executable: boolean]
   | [path: string, type: 'link', target: string]
 
-const COPIES_AT_ONCE = 8
+/** How many files are read, linked or copied at once. */
+const AT_ONCE = 8
 
 export const posix = (path: string) => path.split(sep).join('/')
-const native = (path: string) => path.split('/').join(sep)
+export const native = (path: string) => path.split('/').join(sep)
 
 /** Whether `path` is `root` or inside it; path.relative ignores case where Windows does. */
 const isInside = (root: string, path: string) => {
@@ -46,17 +46,31 @@ export async function createdPaths(checkout: string) {
     .sort()
 }
 
-async function inParallel<T, R>(items: T[], work: (item: T) => Promise<R>) {
+/**
+ * `work` for each item, AT_ONCE at a time, with the results in the items' order. After a failure
+ * no item starts, and the first failure is thrown once the items under way have finished, so
+ * whatever cleans up after it runs alone.
+ */
+export async function inParallel<T, R>(
+  items: T[],
+  work: (item: T) => Promise<R>,
+) {
   const results: R[] = new Array(items.length)
   let next = 0
+  let failure: { error: unknown } | undefined
   await Promise.all(
-    Array.from({ length: COPIES_AT_ONCE }, async () => {
-      while (next < items.length) {
+    Array.from({ length: AT_ONCE }, async () => {
+      while (!failure && next < items.length) {
         const i = next++
-        results[i] = await work(items[i])
+        try {
+          results[i] = await work(items[i])
+        } catch (error) {
+          failure ??= { error }
+        }
       }
     }),
   )
+  if (failure) throw failure.error
   return results
 }
 
@@ -93,28 +107,16 @@ export async function snapshot(
     else throw new Error(`${posix(path)} isn't a file, folder or link`)
   }
   for (const path of paths) await visit(native(path), undefined)
-  const sizes = await inParallel(
-    files,
-    async (path) => (await lstat(join(root, path))).size,
+  const infos = await inParallel(files, (path) => lstat(join(root, path)))
+  files.forEach((path, i) =>
+    entries.push([
+      posix(path),
+      'file',
+      infos[i].size,
+      (infos[i].mode & 0o111) !== 0,
+    ]),
   )
-  files.forEach((path, i) => entries.push([posix(path), 'file', sizes[i]]))
   return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-}
-
-/** Copies the folders and files among `entries` from `from` to `to`, never sharing a file. */
-export async function copyEntries(entries: Entry[], from: string, to: string) {
-  for (const [path, type] of entries)
-    if (type === 'dir') await mkdir(join(to, native(path)), { recursive: true })
-  const files = entries.filter(([, type]) => type === 'file')
-  for (const [path] of files)
-    await mkdir(dirname(join(to, native(path))), { recursive: true })
-  await inParallel(files, ([path]) =>
-    copyFile(
-      join(from, native(path)),
-      join(to, native(path)),
-      constants.COPYFILE_FICLONE,
-    ),
-  )
 }
 
 /** Makes the links among `entries` in `root`, each pointing to the same place inside `root`. */

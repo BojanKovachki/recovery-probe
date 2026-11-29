@@ -38,6 +38,11 @@ export interface PolicyOptions {
    * given. With neither, setup always runs fresh.
    */
   setupCache?: string
+  /**
+   * Copies of the install's files instead of read-only links, for checks that write installed
+   * files; RECOVERY_PROBE_SETUP_COPIES=1 when not given.
+   */
+  setupCopies?: boolean
   /** Where the runs are kept; .recovery-probe/verify by default. */
   directory?: string
   runCommand?: CheckRunner
@@ -61,6 +66,8 @@ export interface PolicyContext {
   setups: Map<'base' | 'candidate', Promise<SideSetup>>
   /** Where installs are kept for reuse; false: always fresh. */
   setupCache: string | false
+  /** Copies instead of read-only links to the store. */
+  setupCopies: boolean
   /** What reusing an earlier run's base result needs, and which claims did. */
   baseSession: BaseSession
   /** What the candidate did to the base's test files. */
