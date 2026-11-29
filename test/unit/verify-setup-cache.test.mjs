@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   open,
@@ -12,13 +13,22 @@ import {
   readFile,
   realpath,
   rm,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { verifyPolicy } from '../../dist/tools/verify.mjs'
-import { renameInto } from '../../dist/tools/verify/setup-cache.mjs'
+import {
+  hashFiles,
+  storeFiles,
+} from '../../dist/tools/verify/install-store.mjs'
+import {
+  inParallel,
+  renameInto,
+  snapshot,
+} from '../../dist/tools/verify/install-tree.mjs'
 
 const cli = fileURLToPath(
   new URL('../../bin/recovery-probe.mjs', import.meta.url),
@@ -36,10 +46,14 @@ const DEEP = Array.from(
   (_, i) => `segment-${String(i).padStart(2, '0')}-xxxxxxxxxx`,
 )
 
+/** More files with the same content than NTFS lets one file have links: 1023. */
+const SAME_FILES = 1030
+
 /**
  * A stand-in for npm: `--version` prints tools/version.txt, and `ci` installs what a real install
  * can leave on Windows (a path past 260 characters, a name with spaces, a junction into the
- * checkout) plus where it ran, and counts itself in FAKE_NPM_LOG.
+ * checkout) and elsewhere (an executable file, and one with its content that isn't), plus where it ran, and counts itself in
+ * FAKE_NPM_LOG. FAKE_NPM_FLAVOR=many adds SAME_FILES files with the same content.
  */
 const FAKE_NPM = `const fs = require('fs')
 const path = require('path')
@@ -59,6 +73,14 @@ fs.mkdirSync('node_modules/dep', { recursive: true })
 write('node_modules/dep/index.js', 'module.exports = ' + JSON.stringify(lock.packages[''].version))
 write('node_modules/dep/origin.txt', process.cwd())
 write('node_modules/dep/a file with spaces.txt', 'spaces')
+write('node_modules/dep/empty.txt', '')
+write('node_modules/dep/tool.sh', '#!/bin/sh\\n')
+fs.chmodSync('node_modules/dep/tool.sh', 0o755)
+write('node_modules/dep/tool-source.txt', '#!/bin/sh\\n')
+if (process.env.FAKE_NPM_FLAVOR === 'many') {
+  fs.mkdirSync('node_modules/same', { recursive: true })
+  for (let i = 0; i < ${SAME_FILES}; i++) write('node_modules/same/' + i + '.txt', 'same')
+}
 const deep = path.join('node_modules', 'deep', ...${JSON.stringify(DEEP)})
 fs.mkdirSync(deep, { recursive: true })
 write(path.join(deep, 'deep-file.txt'), 'deep')
@@ -68,13 +90,16 @@ if (process.env.FAKE_NPM_OUTSIDE)
 if (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, process.cwd() + '\\n')
 `
 
-/** Passes when the install is whole and its link points into this checkout. */
-const INSTALLED = `import { existsSync, readFileSync } from 'node:fs'
+/** Passes when the install is whole, its executable can run, and its link points into this checkout. */
+const INSTALLED = `import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 const problems = []
-for (const file of ['node_modules/dep/index.js', 'node_modules/dep/a file with spaces.txt',
+for (const file of ['node_modules/dep/index.js', 'node_modules/dep/a file with spaces.txt', 'node_modules/dep/empty.txt',
   join('node_modules', 'deep', ...${JSON.stringify(DEEP)}, 'deep-file.txt')])
   if (!existsSync(file)) problems.push(file + ' is missing')
+// Windows has no execute bits.
+if (process.platform !== 'win32' && !(statSync('node_modules/dep/tool.sh').mode & 0o111))
+  problems.push('node_modules/dep/tool.sh lost its execute bits')
 const viaLink = readFileSync('node_modules/ws/name.txt', 'utf8')
 if (viaLink !== readFileSync('packages/ws/name.txt', 'utf8'))
   problems.push('the workspace link points to another checkout: ' + viaLink)
@@ -85,16 +110,43 @@ if (problems.length) {
 `
 
 /**
- * Fails if an earlier check's changes to the install came back, then makes some: a new folder,
- * and an installed file edited in place, as caches and patching tools do.
+ * Fails if another check's new files came back, then makes some, as caches do. Editing an
+ * installed file in place, as patching tools do, must fail: the files are read-only links.
  */
 const MUTATE = `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 if (existsSync('node_modules/.cache')) {
-  console.log("an earlier check's changes came back")
+  console.log("another check's new files came back")
   process.exit(1)
 }
 mkdirSync('node_modules/.cache')
+try {
+  appendFileSync('node_modules/dep/index.js', '// edited')
+  console.log('an installed file could be changed')
+  process.exit(1)
+} catch (error) {
+  if (!['EPERM', 'EACCES'].includes(error.code)) throw error
+}
+`
+
+/** With copies, an installed file can be edited, and another side's edit never shows. */
+const MUTATE_COPY = `import { appendFileSync, readFileSync } from 'node:fs'
 appendFileSync('node_modules/dep/index.js', '// edited')
+if (readFileSync('node_modules/dep/index.js', 'utf8').endsWith('// edited// edited')) {
+  console.log("another side's edit came back")
+  process.exit(1)
+}
+`
+
+/** Fails if any of the files with the same content can be edited: links and copies alike are read-only. */
+const SAME_READ_ONLY = `import { appendFileSync, readdirSync } from 'node:fs'
+for (const name of readdirSync('node_modules/same'))
+  try {
+    appendFileSync('node_modules/same/' + name, 'x')
+    console.log(name + ' could be changed')
+    process.exit(1)
+  } catch (error) {
+    if (!['EPERM', 'EACCES'].includes(error.code)) throw error
+  }
 `
 
 /** Fails, naming the folder, when the install was made in another one. */
@@ -158,6 +210,8 @@ async function project(files = {}) {
     'tools/version.txt': '10.0.0-fake',
     'checks/installed.mjs': INSTALLED,
     'checks/mutate.mjs': MUTATE,
+    'checks/mutate-copy.mjs': MUTATE_COPY,
+    'checks/same-read-only.mjs': SAME_READ_ONLY,
     'checks/origin.mjs': ORIGIN,
     'packages/ws/name.txt': 'base',
     ...files,
@@ -184,6 +238,7 @@ const TEST_ENV = [
   'HOME',
   'USERPROFILE',
   'RECOVERY_PROBE_SETUP_CACHE',
+  'RECOVERY_PROBE_SETUP_COPIES',
 ]
 
 /** Runs `work` inside the repository with the stand-in's log set, then removes everything. */
@@ -195,6 +250,7 @@ async function inside(setup, work) {
     'FAKE_NPM_FLAVOR',
     'FAKE_NPM_OUTSIDE',
     'RECOVERY_PROBE_SETUP_CACHE',
+    'RECOVERY_PROBE_SETUP_COPIES',
   ])
     delete process.env[name]
   process.env.FAKE_NPM_LOG = setup.installs
@@ -216,12 +272,13 @@ let runs = 0
  * A verification with the setup cache. Each gets its own run folder, so no base result from an
  * earlier run in this process is reused: these tests are about installs, and the base sets up too.
  */
-const verify = (setup) =>
+const verify = (setup, options = {}) =>
   verifyPolicy({
     policy: 'recovery-probe.policy.json',
     base: 'main',
     setupCache: setup.cache,
     directory: join(setup.root, `run-${++runs}`),
+    ...options,
   })
 
 const installsOf = async ({ installs }) =>
@@ -234,15 +291,44 @@ const modes = (result) => {
   return [base.mode, candidate.mode]
 }
 
+/** What happened in the cache on each side, which says why a side didn't reuse an install. */
+const cacheNotes = (name, result) => {
+  const { base, candidate } = result.environment.setup
+  return `${name}: ${JSON.stringify({ base: base.cache, candidate: candidate.cache })}`
+}
+
+const fileModes = (result) => {
+  const { base, candidate } = result.environment.setup
+  return [base.files, candidate.files]
+}
+
 const outcomes = (result) =>
   Object.fromEntries(result.claims.map((claim) => [claim.id, claim.outcome]))
 
-/** The cache's entries: none when nothing was ever saved there. */
+/** The cache's entries, not its store of files: none when nothing was ever saved there. */
 const entriesOf = async (cache) =>
   existsSync(cache)
     ? (await readdir(cache, { withFileTypes: true }))
-        .filter((entry) => entry.isDirectory())
+        .filter((entry) => entry.isDirectory() && entry.name !== 'files')
         .map((entry) => entry.name)
+    : []
+
+/** The content hash an entry's manifest has for each file. */
+const hashesOf = async (cache, id) =>
+  JSON.parse(await readFile(join(cache, id, 'manifest.json'), 'utf8')).hashes
+
+/** Every file the store keeps, by its hash; an executable one's name has -x after it. */
+const storedHashes = async (cache) =>
+  existsSync(join(cache, 'files'))
+    ? (
+        await Promise.all(
+          (await readdir(join(cache, 'files'))).map((folder) =>
+            readdir(join(cache, 'files', folder)),
+          ),
+        )
+      )
+        .flat()
+        .map((name) => name.replace(/-x$/, ''))
     : []
 
 test('a later verify restores the earlier install instead of installing, with the same outcome', async () => {
@@ -336,7 +422,11 @@ test('any change to what the install depends on means a fresh install', async ()
     for (const [name, change, undo] of candidateChanges) {
       await change()
       const result = await verify(setup)
-      assert.deepEqual(modes(result), ['reused', 'fresh'], name)
+      assert.deepEqual(
+        modes(result),
+        ['reused', 'fresh'],
+        cacheNotes(name, result),
+      )
       assert.notEqual(
         result.environment.setup.candidate.key,
         result.environment.setup.base.key,
@@ -346,14 +436,20 @@ test('any change to what the install depends on means a fresh install', async ()
     }
 
     await writeFile(join(home, '.npmrc'), 'registry=https://example.test/\n')
+    const userConfig = await verify(setup)
     assert.deepEqual(
-      modes(await verify(setup)),
+      modes(userConfig),
       ['fresh', 'reused'],
-      'user configuration',
+      cacheNotes('user configuration', userConfig),
     )
 
     process.env.FAKE_NPM_FLAVOR = 'other'
-    assert.deepEqual(modes(await verify(setup)), ['fresh', 'reused'], 'a value')
+    const value = await verify(setup)
+    assert.deepEqual(
+      modes(value),
+      ['fresh', 'reused'],
+      cacheNotes('a value', value),
+    )
 
     const command = ['node', 'tools/npm-cli.js', 'ci', '--ignore-scripts', '-q']
     await writeFile(
@@ -363,15 +459,25 @@ test('any change to what the install depends on means a fresh install', async ()
     git(setup.repo, 'commit', '-q', '-am', 'another setup command')
     git(setup.repo, 'push', '-q', 'origin', 'main')
     const last = await verify(setup)
-    assert.deepEqual(modes(last), ['fresh', 'reused'], 'the setup command')
-    // Eight installs were saved; the cache keeps the three used most recently.
+    assert.deepEqual(
+      modes(last),
+      ['fresh', 'reused'],
+      cacheNotes('the setup command', last),
+    )
+    // Eight installs were saved; the cache keeps the three used most recently, and only the
+    // stored files they name.
     const kept = await entriesOf(setup.cache)
     assert.equal(kept.length, 3, kept.join(', '))
     assert.ok(kept.includes(last.environment.setup.base.key))
+    const named = new Set()
+    for (const id of kept)
+      for (const hash of Object.values(await hashesOf(setup.cache, id)))
+        named.add(hash)
+    assert.deepEqual(new Set(await storedHashes(setup.cache)), named)
   })
 })
 
-test('each side gets its own copy of the install, saved before any check ran', async () => {
+test('installed files are read-only links to the store, the fresh side included; new files stay with each side', async () => {
   const setup = await project({
     'recovery-probe.policy.json': policyOf({ checks: ['mutate'] }),
   })
@@ -379,11 +485,105 @@ test('each side gets its own copy of the install, saved before any check ran', a
     const first = await verify(setup)
     assert.equal(outcomes(first)['project/mutate'], 'VERIFIED')
     assert.deepEqual(modes(first), ['fresh', 'reused'])
+    assert.deepEqual(fileModes(first), ['linked', 'linked'])
     const second = await verify(setup)
     assert.equal(outcomes(second)['project/mutate'], 'VERIFIED')
     assert.deepEqual(modes(second), ['reused', 'reused'])
     assert.equal(second.environment.setup.base.cache, undefined)
     assert.equal(await installsOf(setup), 1)
+  })
+})
+
+test('with copies, each side can edit its own files, and no edit reaches the store', async () => {
+  const setup = await project({
+    'recovery-probe.policy.json': policyOf({ checks: ['mutate-copy'] }),
+  })
+  await inside(setup, async () => {
+    const first = await verify(setup, { setupCopies: true })
+    assert.equal(outcomes(first)['project/mutate-copy'], 'VERIFIED')
+    assert.deepEqual(fileModes(first), ['copied', 'copied'])
+    // Each run places files its own way, whichever way the install was saved.
+    const linked = await verify(setup)
+    assert.deepEqual(modes(linked), ['reused', 'reused'])
+    assert.deepEqual(fileModes(linked), ['linked', 'linked'])
+    process.env.RECOVERY_PROBE_SETUP_COPIES = '1'
+    const copied = await verify(setup)
+    assert.equal(outcomes(copied)['project/mutate-copy'], 'VERIFIED')
+    assert.deepEqual(modes(copied), ['reused', 'reused'])
+    assert.deepEqual(fileModes(copied), ['copied', 'copied'])
+  })
+})
+
+test('stored files are collected only while no other run is saving', async () => {
+  const setup = await project()
+  await inside(setup, async () => {
+    // Another run's save may have stored files that no manifest names yet.
+    const stray = join(setup.cache, 'files', 'ab', `ab${'0'.repeat(62)}`)
+    await mkdir(dirname(stray), { recursive: true })
+    await writeFile(stray, 'stored by a save in progress')
+    await mkdir(join(setup.cache, '.saving-other'))
+    await verify(setup)
+    assert.ok(existsSync(stray))
+    await rm(join(setup.cache, '.saving-other'), { recursive: true })
+    await writeFile('package-lock.json', lockfile('2.0.0'))
+    assert.deepEqual(modes(await verify(setup)), ['reused', 'fresh'])
+    assert.ok(!existsSync(stray))
+  })
+})
+
+test('file work in parallel stops at a failure, and throws once the work under way has finished', async () => {
+  let running = 0
+  const started = []
+  const work = inParallel([...Array(40).keys()], async (i) => {
+    started.push(i)
+    running++
+    await new Promise((done) => setTimeout(done, i === 0 ? 0 : 50))
+    running--
+    if (i === 0) throw new Error('the first item failed')
+  })
+  await assert.rejects(work, /the first item failed/)
+  assert.equal(running, 0)
+  assert.ok(started.length < 40, started.join(', '))
+})
+
+test('files with the same content copied into the store at the same time are stored whole, once', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rp-store-'))
+  try {
+    const checkout = join(root, 'checkout')
+    await mkdir(checkout)
+    // Big enough that one copy is still being written when the other starts.
+    const content = Buffer.alloc(4 * 1024 * 1024, 7)
+    await writeFile(join(checkout, 'a.bin'), content)
+    await writeFile(join(checkout, 'b.bin'), content)
+    const entries = await snapshot(checkout, ['a.bin', 'b.bin'])
+    const hashes = await hashFiles(checkout, entries)
+    const cache = join(root, 'cache')
+    const stored = storeFiles(cache, checkout, {
+      entries,
+      hashes,
+      copies: true,
+    })
+    assert.equal(await stored, 'copied')
+    assert.deepEqual(await storedHashes(cache), [hashes['a.bin']])
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test('a file installed more often than one file can be linked is copied past the limit, read-only too', async () => {
+  const setup = await project({
+    'recovery-probe.policy.json': policyOf({
+      checks: ['installed', 'same-read-only'],
+    }),
+  })
+  await inside(setup, async () => {
+    process.env.FAKE_NPM_FLAVOR = 'many'
+    const result = await verify(setup)
+    assert.deepEqual(modes(result), ['fresh', 'reused'])
+    assert.deepEqual(result.environment.setup.base.cache, ['saved'])
+    const { 'project/installed': installed, 'project/same-read-only': same } =
+      outcomes(result)
+    assert.deepEqual([installed, same], ['VERIFIED', 'VERIFIED'])
   })
 })
 
@@ -475,16 +675,15 @@ test('a damaged or partial cache entry is discarded, and the side installs fresh
   await inside(setup, async () => {
     await verify(setup)
     const [id] = await entriesOf(setup.cache)
-    const entry = join(setup.cache, id)
-    await appendFile(
-      join(entry, 'tree', 'node_modules', 'dep', 'index.js'),
-      'x',
-    )
+    const hash = (await hashesOf(setup.cache, id))['node_modules/dep/index.js']
+    const stored = join(setup.cache, 'files', hash.slice(0, 2), hash)
+    await chmod(stored, 0o644)
+    await appendFile(stored, 'x')
     const damaged = await verify(setup)
     assert.deepEqual(modes(damaged), ['fresh', 'reused'])
     assert.match(
       damaged.environment.setup.base.cache.join(' '),
-      /discarded a cached install: the restored copy doesn't match its manifest.*saved/,
+      /discarded a cached install: a stored file changed.*saved/,
     )
     assert.equal(outcomes(damaged)['project/installed'], 'VERIFIED')
     assert.equal(await installsOf(setup), 2)
@@ -494,6 +693,82 @@ test('a damaged or partial cache entry is discarded, and the side installs fresh
     assert.deepEqual(modes(partial), ['fresh', 'reused'])
     assert.equal(await installsOf(setup), 3)
     assert.deepEqual(await entriesOf(setup.cache), [id])
+
+    // The restored install must match its manifest, even when every stored file is intact.
+    const manifestFile = join(setup.cache, id, 'manifest.json')
+    const manifest = JSON.parse(await readFile(manifestFile, 'utf8'))
+    manifest.entries.find(([path]) => path === 'node_modules/dep/index.js')[2]++
+    await writeFile(manifestFile, JSON.stringify(manifest))
+    const mismatched = await verify(setup)
+    assert.deepEqual(modes(mismatched), ['fresh', 'reused'])
+    assert.match(
+      mismatched.environment.setup.base.cache.join(' '),
+      /doesn't match its manifest/,
+    )
+
+    // A save never links its checkout to a stored file that changed.
+    await chmod(stored, 0o644)
+    await appendFile(stored, 'x')
+    await rm(join(setup.cache, id, 'manifest.json'))
+    const resaved = await verify(setup)
+    assert.deepEqual(modes(resaved), ['fresh', 'fresh'])
+    assert.match(
+      resaved.environment.setup.base.cache.join(' '),
+      /not saved: a stored file changed/,
+    )
+    assert.equal(outcomes(resaved)['project/installed'], 'VERIFIED')
+  })
+})
+
+test('a restore hashes a stored file again only when its size or time changed after the save', async () => {
+  const setup = await project()
+  await inside(setup, async () => {
+    await verify(setup)
+    const storedFile = async () => {
+      const [id] = await entriesOf(setup.cache)
+      const hashes = await hashesOf(setup.cache, id)
+      const hash = hashes['node_modules/dep/index.js']
+      return join(setup.cache, 'files', hash.slice(0, 2), hash)
+    }
+    const found = (name, result) => {
+      assert.deepEqual(
+        modes(result),
+        ['fresh', 'reused'],
+        cacheNotes(name, result),
+      )
+      assert.match(
+        result.environment.setup.base.cache.join(' '),
+        /discarded a cached install: a stored file changed/,
+      )
+    }
+
+    let stored = await storedFile()
+    const text = await readFile(stored, 'utf8')
+    await chmod(stored, 0o644)
+    await writeFile(
+      stored,
+      text.replace(/./, (c) => (c === 'a' ? 'b' : 'a')),
+    )
+    found('same size, written later', await verify(setup))
+
+    stored = await storedFile()
+    const { atime, mtime } = statSync(stored)
+    await chmod(stored, 0o644)
+    await appendFile(stored, 'x')
+    await utimes(stored, atime, mtime)
+    found('time set back, size changed', await verify(setup))
+
+    // Only POSIX can make a file unreadable to its owner: an unchanged stored file isn't read.
+    if (process.platform !== 'win32' && process.getuid() !== 0) {
+      await chmod(await storedFile(), 0o000)
+      const unread = await verify(setup)
+      assert.deepEqual(
+        modes(unread),
+        ['reused', 'reused'],
+        cacheNotes('unread', unread),
+      )
+      assert.equal(outcomes(unread)['project/installed'], 'VERIFIED')
+    }
   })
 })
 
@@ -586,9 +861,7 @@ test('two verifies at the same time share the cache safely', async () => {
         )
         assert.equal(summary.environment.setup.candidate.mode, 'reused')
       }
-      const names = (await readdir(one.cache)).filter(
-        (name) => !name.endsWith('.no-reuse'),
-      )
+      const names = await entriesOf(one.cache)
       assert.equal(names.length, 1, names.join(', '))
       // The entry that's left restores whole: a third run reuses it on both sides.
       assert.deepEqual(modes(await verify(one)), ['reused', 'reused'])
@@ -660,4 +933,27 @@ test('reuse is off unless a folder is named, by the flag or the variable', async
   )
   assert.equal(usage.status, 3)
   assert.match(usage.stderr, /--setup-cache goes with --policy/)
+})
+
+test("where the store can't link files into the checkouts, it copies them", async (t) => {
+  // On Linux, /dev/shm is another filesystem than the temporary folder, so links fail there.
+  const shm = '/dev/shm'
+  if (
+    process.platform !== 'linux' ||
+    !existsSync(shm) ||
+    statSync(shm).dev === statSync(tmpdir()).dev
+  )
+    return t.skip('needs the cache on another filesystem than the checkouts')
+  const setup = await project()
+  const cache = await mkdtemp(join(shm, 'recovery-probe-cache-'))
+  t.after(() => rm(cache, { recursive: true, force: true }))
+  await inside(setup, async () => {
+    const result = await verify({ ...setup, cache })
+    const { base, candidate } = result.environment.setup
+    assert.deepEqual(
+      [base.files, candidate.mode, candidate.files],
+      ['copied', 'reused', 'copied'],
+    )
+    assert.equal(outcomes(result)['project/installed'], 'VERIFIED')
+  })
 })

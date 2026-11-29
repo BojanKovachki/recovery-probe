@@ -43,7 +43,7 @@ async function runSetupCommands(
   return undefined
 }
 
-/** The policy's setup in `side`'s checkout, or a restored copy of an earlier setup's install. */
+/** The policy's setup in `side`'s checkout, or an earlier setup's install restored there. */
 async function setUp(context: PolicyContext, side: Side): Promise<SideSetup> {
   const { policy, sides } = context
   const checkout = (await context.checkouts())[side]
@@ -54,6 +54,7 @@ async function setUp(context: PolicyContext, side: Side): Promise<SideSetup> {
       setup: policy.setup,
       env: policyEnv(policy.env),
       cache: context.setupCache,
+      copies: context.setupCopies,
       commit: { root: sides.root, treeish: sides[side] },
     },
     checkout,

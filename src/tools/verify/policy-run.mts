@@ -242,6 +242,11 @@ const setupCacheOf = ({ setupCache }: PolicyOptions): string | false => {
   return folder ? resolve(folder) : false
 }
 
+/** Whether reused installs are copies rather than read-only links to the store. */
+const setupCopiesOf = ({ setupCopies }: PolicyOptions) =>
+  setupCopies ??
+  ['1', 'true'].includes(process.env.RECOVERY_PROBE_SETUP_COPIES ?? '')
+
 /** What reusing an earlier run's base results needs: their fingerprint, folder and this run. */
 const baseSessionOf = async (
   directory: string,
@@ -315,6 +320,7 @@ export async function verifyPolicy(
     checkouts: () => (checkouts ??= checkOutSides(sides.root, commits)),
     setups: new Map(),
     setupCache: setupCacheOf(options),
+    setupCopies: setupCopiesOf(options),
     baseSession: await baseSessionOf(directory, sides, read, log.runId),
   }
   try {
