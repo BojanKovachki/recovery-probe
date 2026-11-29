@@ -20,8 +20,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { verifyPolicy } from '../../dist/tools/verify.mjs'
-import { inParallel } from '../../dist/tools/verify/install-tree.mjs'
-import { renameInto } from '../../dist/tools/verify/setup-cache.mjs'
+import {
+  hashFiles,
+  storeFiles,
+} from '../../dist/tools/verify/install-store.mjs'
+import {
+  inParallel,
+  renameInto,
+  snapshot,
+} from '../../dist/tools/verify/install-tree.mjs'
 
 const cli = fileURLToPath(
   new URL('../../bin/recovery-probe.mjs', import.meta.url),
@@ -537,6 +544,30 @@ test('file work in parallel stops at a failure, and throws once the work under w
   await assert.rejects(work, /the first item failed/)
   assert.equal(running, 0)
   assert.ok(started.length < 40, started.join(', '))
+})
+
+test('files with the same content copied into the store at the same time are stored whole, once', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rp-store-'))
+  try {
+    const checkout = join(root, 'checkout')
+    await mkdir(checkout)
+    // Big enough that one copy is still being written when the other starts.
+    const content = Buffer.alloc(4 * 1024 * 1024, 7)
+    await writeFile(join(checkout, 'a.bin'), content)
+    await writeFile(join(checkout, 'b.bin'), content)
+    const entries = await snapshot(checkout, ['a.bin', 'b.bin'])
+    const hashes = await hashFiles(checkout, entries)
+    const cache = join(root, 'cache')
+    const stored = storeFiles(cache, checkout, {
+      entries,
+      hashes,
+      copies: true,
+    })
+    assert.equal(await stored, 'copied')
+    assert.deepEqual(await storedHashes(cache), [hashes['a.bin']])
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
+  }
 })
 
 test('a file installed more often than one file can be linked is copied past the limit, read-only too', async () => {

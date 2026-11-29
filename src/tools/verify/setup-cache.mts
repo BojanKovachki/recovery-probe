@@ -1,13 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { isDeepStrictEqual } from 'node:util'
@@ -26,6 +18,7 @@ import {
   makeLinks,
   posix,
   removeAll,
+  renameInto,
   snapshot,
   type Entry,
 } from './install-tree.mjs'
@@ -72,31 +65,6 @@ const KEPT = 3
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const messageOf = (error: unknown) => (error as Error).message
-
-/** Errors Windows gives while something, such as a virus scanner, briefly holds a file open. */
-const TRANSIENT = new Set(['EPERM', 'EACCES', 'EBUSY'])
-const RENAME_ATTEMPTS = 10
-
-const exists = (path: string) =>
-  stat(path).then(
-    () => true,
-    () => false,
-  )
-
-/** Renames `from` to `to`, waiting out a briefly held file; false when `to` already exists. */
-export async function renameInto(from: string, to: string) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(from, to)
-      return true
-    } catch (error) {
-      if (await exists(to)) return false
-      const { code } = error as NodeJS.ErrnoException
-      if (!TRANSIENT.has(code ?? '') || attempt === RENAME_ATTEMPTS) throw error
-      await new Promise((done) => setTimeout(done, 100 * attempt))
-    }
-  }
-}
 
 /** Removes a cache entry: renamed first, so no run restores from it while it goes. */
 async function discard(cache: string, id: string) {

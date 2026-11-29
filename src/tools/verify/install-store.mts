@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   chmod,
   copyFile,
@@ -12,7 +12,14 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { inParallel, native, removeAll, type Entry } from './install-tree.mjs'
+import {
+  exists,
+  inParallel,
+  native,
+  removeAll,
+  renameInto,
+  type Entry,
+} from './install-tree.mjs'
 
 /** How an install's files reach a checkout: hard links to the read-only store, or copies. */
 export type FileMode = 'linked' | 'copied'
@@ -133,16 +140,23 @@ async function linkIn(cache: string, file: string, hash: string, x: boolean) {
   }
 }
 
-/** Copies the checkout's file into the store, read-only, unless the store has it. */
+/**
+ * Copies the checkout's file into the store, read-only, unless the store has it. A copy fills its
+ * file gradually, so it's made under a name of its own and renamed into place whole, and a save
+ * of the same content at the same time never reads half of it.
+ */
 async function copyIn(cache: string, file: string, hash: string, x: boolean) {
   const stored = storePath(cache, hash, x)
   await mkdir(dirname(stored), { recursive: true })
+  if (await exists(stored)) return checkStored(stored, hash, x)
+  const temporary = `${stored}.${randomUUID()}`
   try {
-    await copyFile(file, stored, 1 /* COPYFILE_EXCL */)
-    await chmod(stored, readOnly(x))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    await checkStored(stored, hash, x)
+    await copyFile(file, temporary)
+    await chmod(temporary, readOnly(x))
+    if (!(await renameInto(temporary, stored)))
+      await checkStored(stored, hash, x)
+  } finally {
+    await rm(temporary, { force: true })
   }
 }
 
