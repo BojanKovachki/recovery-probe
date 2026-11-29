@@ -8,6 +8,7 @@ import {
   runOnSide,
   type SideResult,
 } from './app-sides.mjs'
+import { bothSides, type BaseReuse, type BaseSession } from './base-reuse.mjs'
 import type { Checkouts } from './checkout.mjs'
 import {
   behaviorCriteria,
@@ -16,7 +17,7 @@ import {
   type Registries,
   type Sides,
 } from './criteria.mjs'
-import { codeOf, evidenceFiles } from './plan-claims.mjs'
+import { attemptOf, codeOf, evidenceFiles } from './plan-claims.mjs'
 import type { Policy, PolicyClaim, ProjectCheck } from './policy.mjs'
 import type { VerificationLog } from './record.mjs'
 import { decideClaim, type ClaimFacts } from './rules.mjs'
@@ -60,6 +61,8 @@ export interface PolicyContext {
   setups: Map<'base' | 'candidate', Promise<SideSetup>>
   /** Where installs are kept for reuse; false: always fresh. */
   setupCache: string | false
+  /** What reusing an earlier run's base result needs, and which claims did. */
+  baseSession: BaseSession
   /** What the candidate did to the base's test files. */
   tests: TestChanges
 }
@@ -119,6 +122,45 @@ interface ClaimRuns {
   candidate: SideResult
   /** Only a claim whose app the policy launches runs on the base. */
   base?: SideResult
+  reuse?: BaseReuse
+}
+
+/** Whether every candidate run completed with no defect and every assertion met. */
+async function behaviorPassed(claim: PolicyClaim, candidate: SideResult) {
+  if (candidate.status !== 'completed') return false
+  for (const { result } of candidate.runs) {
+    const { unmet, missing } = await assertionsIn(result, claim.assertions)
+    if (!result.evidence?.complete || sawDefect(result) || unmet || missing)
+      return false
+  }
+  return true
+}
+
+/** Records a reused base side's runs in this run, marked with the run they came from. */
+async function logReusedRuns(
+  context: PolicyContext,
+  claim: PolicyClaim,
+  base: SideResult,
+  from: string,
+) {
+  const counts = { failure: 0, normal: 0 }
+  for (const { path, result } of base.runs) {
+    const n = ++counts[path]
+    const out = join(
+      context.directory,
+      'policy',
+      'base',
+      claim.id,
+      `${path}-${n}`,
+    )
+    await context.log.attempt(`behavior/${claim.id}`, {
+      ...attemptOf(context.directory, result, n, out),
+      side: 'base',
+      path,
+      against: 'approvedVersion',
+      reusedFrom: from,
+    })
+  }
 }
 
 /** Both sides on their own launches of the app, or the candidate on an app started by hand. */
@@ -129,11 +171,18 @@ async function runClaim(
 ): Promise<ClaimRuns> {
   if (!claim.app)
     return { candidate: await runAgainstRunningApp(context, claim, scenarios) }
-  const base = await runOnSide(context, claim, scenarios, 'base')
-  return {
-    base,
-    candidate: await runOnSide(context, claim, scenarios, 'candidate'),
-  }
+  return bothSides(
+    context.baseSession,
+    {
+      id: `behavior/${claim.id}`,
+      folder: join(context.directory, 'policy', 'base', claim.id),
+    },
+    {
+      run: (side) => runOnSide(context, claim, scenarios, side),
+      passed: (candidate) => behaviorPassed(claim, candidate),
+      logReused: (base, from) => logReusedRuns(context, claim, base, from),
+    },
+  )
 }
 
 const sideGaps = (claim: PolicyClaim, runs: ClaimRuns | undefined) => [
@@ -154,6 +203,7 @@ function baselineOf(runs: ClaimRuns | undefined) {
     baseline: {
       status: runs.base.status,
       ...(verdict ? { comparison: verdict } : {}),
+      ...runs.reuse,
     },
   }
 }

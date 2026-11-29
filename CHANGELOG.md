@@ -6,6 +6,10 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
 
 ## Unreleased
 
+- In one process, such as an agent's MCP session, a later policy-mode verification reuses a claim's base result while the base commit, the approved policy, the run folder and what commands run with are unchanged. Before, every verification ran the base again.
+  - **Only while the candidate passes.** A candidate that fails, or doesn't complete, gets a fresh base run before the claim is classified, so `NEW_FAILURE` and `FAILING_ON_BOTH` always compare with a base sampled under the same conditions. A base that starts failing between verifications is caught.
+  - **Project checks and launched apps.** A behavior claim whose app the policy launches reuses its base side without launching the base's app.
+  - **Recorded.** Each claim's `baseline` says `reusedFrom` or `rerun`, reused base attempts carry `reusedFrom`, and `baseResults` in `summary.json` lists both. Only a completed base result is kept, and separate CLI runs share nothing. See [The base, reused within a session](docs/verify.md#the-base-reused-within-a-session).
 - Policy-mode `verify` can reuse a side's installed dependencies when nothing they depend on has changed, instead of installing from scratch in both checkouts on every run. It's off by default: `--setup-cache FOLDER`, or `RECOVERY_PROBE_SETUP_CACHE` for `verify_change` too, turns it on.
   - **Where it helps.** Where file writes aren't scanned one by one, as usual on Linux, on macOS and in CI, a copy costs far less than an install: copying a 44,000-file install took 3 s on Linux. On Windows with real-time antivirus it can make a verification slower, because the scanner checks each copied file when a check first reads it: on one Windows machine, verifications took 8–20% longer with it.
   - **When.** `setup` must be one package manager's install of a committed lockfile, unable to run scripts: `--ignore-scripts` on every command, or with npm, no install script in any manifest or the lockfile.

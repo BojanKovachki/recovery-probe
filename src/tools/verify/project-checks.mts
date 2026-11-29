@@ -1,14 +1,10 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import {
-  executionEnvironment,
-  runCommand,
-  type CommandResult,
-} from '../process.mjs'
+import { runCommand, type CommandResult } from '../process.mjs'
+import { bothSides } from './base-reuse.mjs'
 import { trackedFilesChanged } from './checkout.mjs'
-import { projectCriteria, sha256, type Sides } from './criteria.mjs'
-import { blobAt } from './git.mjs'
+import { projectCriteria, sha256 } from './criteria.mjs'
 import { shownIn } from './plan-claims.mjs'
 import type { ProjectCheck } from './policy.mjs'
 import {
@@ -18,11 +14,7 @@ import {
   type PolicyContext,
 } from './policy-claims.mjs'
 import { decideClaim, type ExecutionStatus } from './rules.mjs'
-import {
-  namesOrigin,
-  type SetupRecord,
-  type SideSetup,
-} from './setup-cache.mjs'
+import { namesOrigin } from './setup-cache.mjs'
 import { stopIfAborted } from './side.mjs'
 import { policyEnv, setUpAgain, sideSetup, type Side } from './side-setup.mjs'
 import type { Claim, ClaimAttempt } from './types.mjs'
@@ -203,6 +195,43 @@ const sideGaps = (base: ProjectSide, candidate: ProjectSide) => [
     : []),
 ]
 
+/** Records a reused base side's attempts in this run, marked with the run they came from. */
+async function logReused(
+  context: PolicyContext,
+  id: string,
+  base: ProjectSide,
+  from: string,
+) {
+  for (const { n, result, log } of base.attempts)
+    await context.log.attempt(id, {
+      side: 'base',
+      n,
+      exitCode: result.code,
+      ...(result.timedOut ? { stopped: 'timed-out' as const } : {}),
+      log: shownIn(context.directory, log),
+      reusedFrom: from,
+    })
+}
+
+/** The check on both sides, with the base reused from an earlier run while the candidate passes. */
+const projectSides = (
+  context: PolicyContext,
+  check: ProjectCheck,
+  id: string,
+) =>
+  bothSides(
+    context.baseSession,
+    {
+      id,
+      folder: join(context.directory, 'policy', 'base', 'project', check.id),
+    },
+    {
+      run: (side) => runProjectSide(context, check, side),
+      passed,
+      logReused: (side, from) => logReused(context, id, side, from),
+    },
+  )
+
 /**
  * A project check, run with the approved command on both sides. It's judged by section 6's
  * table, even when the candidate changed its inputs, so the result against the approved
@@ -214,8 +243,7 @@ export async function projectClaim(
 ): Promise<Claim> {
   const id = `project/${check.id}`
   const criteria = await projectCriteria(context.sides, check, context.tests)
-  const base = await runProjectSide(context, check, 'base')
-  const candidate = await runProjectSide(context, check, 'candidate')
+  const { base, candidate, reuse } = await projectSides(context, check, id)
   const comparison = compareProject(base, candidate)
   const change = changeOf(context, criteria.change)
   return {
@@ -244,7 +272,7 @@ export async function projectClaim(
       status: candidate.status,
       attempts: context.log.attemptsOf(id),
     },
-    baseline: { status: base.status, comparison },
+    baseline: { status: base.status, comparison, ...reuse },
     evidence: await logFiles(context.directory, [
       ...(base.reusedSetup?.attempts ?? []),
       ...base.attempts,
@@ -252,47 +280,5 @@ export async function projectClaim(
       ...candidate.attempts,
     ]),
     gaps: [...sideGaps(base, candidate), COMMAND_LEVEL],
-  }
-}
-
-const LOCKFILES = [
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'yarn.lock',
-  'pnpm-lock.yaml',
-]
-
-/**
- * The fingerprint commands ran with, each side's lockfiles (a difference is part of the change),
- * and how each side's setup ran.
- */
-export async function environmentOf(
-  sides: Sides,
-  names: string[],
-  setups: Map<Side, Promise<SideSetup>>,
-) {
-  const lockfiles = { base: {}, candidate: {} } as Record<
-    Side,
-    Record<string, string>
-  >
-  for (const side of ['base', 'candidate'] as const)
-    for (const path of LOCKFILES) {
-      const bytes = await blobAt(sides.root, sides[side], path)
-      if (bytes) lockfiles[side][path] = sha256(bytes)
-    }
-  const setup: Partial<Record<Side, SetupRecord>> = {}
-  for (const [side, pending] of setups) {
-    const { record } = await pending.catch((): SideSetup => ({}))
-    if (record) setup[side] = record
-  }
-  return {
-    node: process.version,
-    platform: `${process.platform}-${process.arch}`,
-    envNames: [
-      ...Object.keys(executionEnvironment()),
-      ...Object.keys(policyEnv(names)),
-    ].sort(),
-    lockfiles,
-    ...(Object.keys(setup).length ? { setup } : {}),
   }
 }

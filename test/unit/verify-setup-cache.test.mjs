@@ -210,11 +210,18 @@ async function inside(setup, work) {
   }
 }
 
+let runs = 0
+
+/**
+ * A verification with the setup cache. Each gets its own run folder, so no base result from an
+ * earlier run in this process is reused: these tests are about installs, and the base sets up too.
+ */
 const verify = (setup) =>
   verifyPolicy({
     policy: 'recovery-probe.policy.json',
     base: 'main',
     setupCache: setup.cache,
+    directory: join(setup.root, `run-${++runs}`),
   })
 
 const installsOf = async ({ installs }) =>

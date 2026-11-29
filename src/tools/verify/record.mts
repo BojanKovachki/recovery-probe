@@ -26,6 +26,7 @@ export interface RunEnd {
   coverage?: VerificationRecord['coverage']
   reviewSignals?: VerificationRecord['reviewSignals']
   environment?: VerificationRecord['environment']
+  baseResults?: VerificationRecord['baseResults']
 }
 
 type RecordStart = Omit<
@@ -85,6 +86,10 @@ export class VerificationLog {
     return this.#directory
   }
 
+  get runId() {
+    return this.#record.run.id
+  }
+
   attemptsOf(id: string): ClaimAttempt[] {
     return this.#attempts.get(id) ?? []
   }
@@ -118,13 +123,21 @@ export class VerificationLog {
   /** Writes summary.json: the older `fields` with the record. Returns the record. */
   async finish(
     fields: object,
-    { status, claims, coverage, reviewSignals, environment }: RunEnd,
+    {
+      status,
+      claims,
+      coverage,
+      reviewSignals,
+      environment,
+      baseResults,
+    }: RunEnd,
   ): Promise<VerificationRecord> {
     const record: VerificationRecord = {
       ...this.#record,
       ...(coverage ? { coverage } : {}),
       ...(reviewSignals ? { reviewSignals } : {}),
       ...(environment ? { environment } : {}),
+      ...(baseResults ? { baseResults } : {}),
       run: { ...this.#record.run, status, endedAt: new Date().toISOString() },
       claims,
     }

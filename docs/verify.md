@@ -205,6 +205,15 @@ A claim without `app` runs `runs` times per path, on the candidate only, against
   A failure and a pass across `attempts` (1–3) are `UNSTABLE`. Only exit codes count, so a claim can't tell an old test failure from a new one. Its gaps say so.
 - **Environment.** `environment` records Node, the platform, the variable names passed and each side's lockfile hashes. A lockfile that differs is part of the change. `environment.setup` records how each side's setup ran: `fresh` or `reused`, its key and what went into it, how long it took and, when it couldn't be reused, why. Reuse never changes how a claim is decided.
 
+### The base, reused within a session
+
+In one process, such as the MCP server during an agent's session, a later verification can reuse a claim's base result instead of running the base again. The base commit, the approved policy, the run folder and what commands run with must all be unchanged: Node, the platform, every variable the commands get, and the base's lockfiles.
+
+- **Only while the candidate passes.** A candidate that fails, or doesn't complete, gets a fresh base run before the claim is classified. `NEW_FAILURE` and `FAILING_ON_BOTH` always compare with a base sampled under the same conditions, so a base that starts failing between verifications is caught.
+- **Project checks and launched apps alike.** A behavior claim whose app the policy launches reuses its base side the same way, without launching the base's app.
+- **Recorded.** Each claim's `baseline` says `reusedFrom` (the earlier run) or `rerun`, reused base attempts carry `reusedFrom`, and `baseResults` in `summary.json` lists both. The reused base's logs and reports are copied into the run folder, so the evidence paths and hashes hold.
+- **Kept.** Only a completed base result is kept. Separate CLI runs are separate processes and share nothing.
+
 `recovery-probe verify --propose-checks` (or `proposeChecks` on `plan_verification`) reads the project's configuration and proposes `setup` and `projectChecks` with the evidence for each. It looks at `tsconfig.json`, ESLint configuration, `package.json` scripts that run a type checker, linter or test runner, test runner configuration, and lockfiles. It never runs anything. What it can't decide goes to a person: several test scripts, a script that chains commands, starts a server or sets variables, and lockfiles other than npm's. Copy what you approve into the policy; it counts once merged into the base.
 
 `npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through thirteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, and a changed test under a policy without project checks. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads.
