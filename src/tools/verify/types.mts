@@ -1,4 +1,5 @@
 import type { StopReason } from '../process.mjs'
+import type { BaseResults, BaseReuse } from './base-reuse.mjs'
 import type { ClaimOutcome, CriteriaChange, ExecutionStatus } from './rules.mjs'
 import type { SetupRecord } from './setup-cache.mjs'
 
@@ -34,6 +35,8 @@ export interface ClaimAttempt {
   against?: 'approvedVersion'
   /** It ran after a reused install was replaced by a fresh one, which the earlier attempts named. */
   afterFreshSetup?: true
+  /** A base attempt from this earlier run in the same process, reused while the candidate passes. */
+  reusedFrom?: string
 }
 
 export interface Claim {
@@ -48,7 +51,8 @@ export interface Claim {
   /** How the candidate changed the claim's criteria: a person must approve that on the base, whatever the outcome. */
   criteriaChange?: CriteriaChange
   execution: { status: ExecutionStatus; attempts: ClaimAttempt[] }
-  baseline: { status: string; comparison?: string }
+  /** How the base went, and whether its result was reused from an earlier run or run again. */
+  baseline: { status: string; comparison?: string } & BaseReuse
   /** Report files the claim's outcome rests on, relative to the run folder, with their hashes. */
   evidence: { path: string; sha256: string }[]
   /** What the claim doesn't cover or couldn't check. */
@@ -126,4 +130,6 @@ export interface VerificationRecord {
   }
   /** Gaps that concern the whole run, such as BASE_NOT_ON_REMOTE. */
   runGaps?: string[]
+  /** The claims whose base result came from an earlier run in this process, and those run again. */
+  baseResults?: BaseResults
 }

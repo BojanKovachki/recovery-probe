@@ -26,7 +26,10 @@ import {
   type PolicyContext,
   type PolicyOptions,
 } from './policy-claims.mjs'
-import { environmentOf, projectClaim } from './project-checks.mjs'
+import { baseFingerprint, type BaseSession } from './base-reuse.mjs'
+import { environmentOf } from './environment.mjs'
+import { projectClaim } from './project-checks.mjs'
+import { policyEnv } from './side-setup.mjs'
 import { validatePolicy, type Policy } from './policy.mjs'
 import { VerificationLog, type PendingClaim } from './record.mjs'
 import { decideRun } from './rules.mjs'
@@ -217,6 +220,7 @@ async function decide(
     coverage,
     ...(tests ? { reviewSignals: tests.signals } : {}),
     environment: await environmentOf(sides, policy?.env ?? [], context.setups),
+    baseResults: context.baseSession.results,
   })
 }
 
@@ -237,6 +241,24 @@ const setupCacheOf = ({ setupCache }: PolicyOptions): string | false => {
   const folder = setupCache ?? process.env.RECOVERY_PROBE_SETUP_CACHE
   return folder ? resolve(folder) : false
 }
+
+/** What reusing an earlier run's base results needs: their fingerprint, folder and this run. */
+const baseSessionOf = async (
+  directory: string,
+  sides: Sides,
+  { identity, policy }: { identity?: PolicyIdentity; policy?: Policy },
+  run: string,
+): Promise<BaseSession> => ({
+  fingerprint: await baseFingerprint(
+    directory,
+    sides,
+    identity,
+    policyEnv(policy?.env ?? []),
+  ),
+  directory,
+  run,
+  results: { reused: [], rerun: [] },
+})
 
 /** The registry as committed on the base and as the candidate has it. */
 async function registriesOf(sides: Sides): Promise<Registries> {
@@ -293,6 +315,7 @@ export async function verifyPolicy(
     checkouts: () => (checkouts ??= checkOutSides(sides.root, commits)),
     setups: new Map(),
     setupCache: setupCacheOf(options),
+    baseSession: await baseSessionOf(directory, sides, read, log.runId),
   }
   try {
     return await summarizedEvenIfStopped(log, options.signal, () =>
