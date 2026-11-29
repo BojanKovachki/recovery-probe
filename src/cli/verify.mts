@@ -14,7 +14,7 @@ import { signals } from './until-stopped.mjs'
 
 const USAGE = `recovery-probe verify [--baseline] [--plan FILE] [--out FOLDER]
 recovery-probe verify --policy FILE --base REF [--budget MS]
-  [--setup-cache FOLDER | --no-setup-cache] [--out FOLDER]
+  [--setup-cache FOLDER] [--out FOLDER]
 recovery-probe verify --propose-checks [--json]`
 
 const HELP = `${USAGE}
@@ -34,12 +34,13 @@ Experimental: --policy reads recovery-probe.policy.json and its registry
 scenarios as committed on --base, judges each claim by them, and reports the
 candidate's changes to them. The base comes from this command, never a file.
 A claim with an app runs on each side's own launch of it. --budget lowers the
-policy's overall budget; nothing raises it. A side whose setup is a package
-manager's install, unable to run scripts, reuses a copy of an earlier install
-with the same lockfiles, manifests, configuration and tools; --setup-cache
-names the folder they're kept in, and --no-setup-cache always installs fresh.
---propose-checks reads the project's configuration and proposes setup and
-project checks for a policy, with the evidence for each. It runs nothing.
+policy's overall budget; nothing raises it. --setup-cache (or
+RECOVERY_PROBE_SETUP_CACHE) keeps installs in a folder, and a side whose setup
+is a package manager's install, unable to run scripts, restores a copy of an
+earlier one with the same lockfiles, manifests, configuration and tools. That
+saves time on Linux and in CI; on Windows, real-time antivirus can make it
+slower. --propose-checks reads the project's configuration and proposes setup
+and project checks for a policy, with the evidence for each. It runs nothing.
 
 Ctrl+C stops the check in progress, which gets 10 s to clean up. Exit code: 0
 verified, 1 a new defect, 2 anything else to resolve. See docs/verify.md.`
@@ -71,23 +72,16 @@ interface Request {
   policy?: string
   base?: string
   budgetMs?: number
-  setupCache?: string | false
+  setupCache?: string
   plan?: string
   directory?: string
 }
 
-/** --setup-cache or --no-setup-cache, which only go with --policy and not together. */
-function setupCacheOf(
-  values: Record<string, string | boolean | undefined>,
-  policy: string | undefined,
-): string | false | undefined {
-  const folder = text(values, 'setup-cache')
-  const off = values['no-setup-cache'] === true
-  if ((folder !== undefined || off) && !policy)
-    throw new UsageError('--setup-cache and --no-setup-cache go with --policy')
-  if (folder !== undefined && off)
-    throw new UsageError('use --setup-cache or --no-setup-cache, not both')
-  return off ? false : folder
+/** --setup-cache, which only goes with --policy. */
+function setupCacheOf(folder: string | undefined, policy: string | undefined) {
+  if (folder !== undefined && !policy)
+    throw new UsageError('--setup-cache goes with --policy')
+  return folder
 }
 
 /** --budget in milliseconds, which only goes with --policy. */
@@ -110,14 +104,16 @@ function requestOf(args: string[]): Request {
     base: { type: 'string' },
     budget: { type: 'string' },
     'setup-cache': { type: 'string' },
-    'no-setup-cache': { type: 'boolean' },
   })
   const request = {
     baseline: values.baseline === true,
     policy: text(values, 'policy'),
     base: text(values, 'base'),
     budgetMs: budgetOf(text(values, 'budget'), text(values, 'policy')),
-    setupCache: setupCacheOf(values, text(values, 'policy')),
+    setupCache: setupCacheOf(
+      text(values, 'setup-cache'),
+      text(values, 'policy'),
+    ),
     plan: text(values, 'plan'),
     directory: text(values, 'out'),
   }

@@ -30,7 +30,6 @@ import { environmentOf, projectClaim } from './project-checks.mjs'
 import { validatePolicy, type Policy } from './policy.mjs'
 import { VerificationLog, type PendingClaim } from './record.mjs'
 import { decideRun } from './rules.mjs'
-import { defaultSetupCache } from './setup-cache.mjs'
 import { folderOf } from './side.mjs'
 import { coverageOf, testChanges } from './changed-files.mjs'
 import {
@@ -233,13 +232,11 @@ const budgetOf = (
     started,
   )
 
-/** Where installs are kept for reuse: the caller's folder or the default one; false: nowhere. */
-const setupCacheOf = async ({
-  setupCache,
-}: PolicyOptions): Promise<string | false> =>
-  setupCache === false
-    ? false
-    : resolve(setupCache ?? (await defaultSetupCache()))
+/** Where installs are kept for reuse, if anywhere: reuse is off unless a folder is named. */
+const setupCacheOf = ({ setupCache }: PolicyOptions): string | false => {
+  const folder = setupCache ?? process.env.RECOVERY_PROBE_SETUP_CACHE
+  return folder ? resolve(folder) : false
+}
 
 /** The registry as committed on the base and as the candidate has it. */
 async function registriesOf(sides: Sides): Promise<Registries> {
@@ -295,7 +292,7 @@ export async function verifyPolicy(
     budget,
     checkouts: () => (checkouts ??= checkOutSides(sides.root, commits)),
     setups: new Map(),
-    setupCache: await setupCacheOf(options),
+    setupCache: setupCacheOf(options),
   }
   try {
     return await summarizedEvenIfStopped(log, options.signal, () =>

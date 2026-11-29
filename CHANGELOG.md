@@ -6,13 +6,14 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
 
 ## Unreleased
 
-- Policy-mode `verify` reuses a side's installed dependencies when nothing they depend on has changed. Before, it installed from scratch in both checkouts on every run.
+- Policy-mode `verify` can reuse a side's installed dependencies when nothing they depend on has changed, instead of installing from scratch in both checkouts on every run. It's off by default: `--setup-cache FOLDER`, or `RECOVERY_PROBE_SETUP_CACHE` for `verify_change` too, turns it on.
+  - **Where it helps.** Where file writes aren't scanned one by one, as usual on Linux, on macOS and in CI, a copy costs far less than an install: copying a 44,000-file install took 3 s on Linux. On Windows with real-time antivirus it can make a verification slower, because the scanner checks each copied file when a check first reads it: on one Windows machine, verifications took 8–20% longer with it.
   - **When.** `setup` must be one package manager's install of a committed lockfile, unable to run scripts: `--ignore-scripts` on every command, or with npm, no install script in any manifest or the lockfile.
   - **The key.** It covers the setup commands; every committed manifest, lockfile and package-manager configuration file; the versions of Node and the package manager that setup runs; the platform; user-level package-manager configuration; and the values of `env`'s variables. Any difference means a fresh install.
   - **Copies, never shared.** Each side gets its own copy of a snapshot taken right after setup, before any command ran there, with links pointing into its own checkout. A copy is used only if it matches the snapshot's manifest; a damaged or partial entry is discarded and the side installs fresh. Two runs at once save and restore safely.
   - **Fallback.** A project check that fails with a reused install and names the folder it was made in runs again after a fresh install. Both runs are kept, the claim gets `SETUP_REUSE_RETRIED`, and that install isn't reused again.
   - **Recorded.** `environment.setup` in `summary.json` says, for each side, whether setup was `fresh` or `reused`, its key and what went into it, how long it took and, when it couldn't be reused, why.
-  - **Where.** The three most recently used installs are kept in `recovery-probe-setup-cache` in the temporary folder. `--setup-cache FOLDER` names another folder and `--no-setup-cache` always installs fresh. See [Reused setup](docs/verify.md#project-checks).
+  - **Kept.** The folder keeps the three most recently used installs. See [Reused setup](docs/verify.md#project-checks).
 - `discover` can be held to a time limit, says how long it can take, and keeps partial results.
   - **Estimate.** At the start it prints, and records in `estimate`, how many reloads it plans and the longest it can take from its configured windows.
   - **`maxDurationMs`.** This optional configuration field limits the whole run, cleanup included, keeping one healthy reload plus 5 s for cleanup. Without it, discovery runs as before.

@@ -33,10 +33,10 @@ export interface PolicyOptions {
   /** Lowers the policy's overall budget; it can never raise it. */
   budgetMs?: number
   /**
-   * Where installs are kept for later runs to reuse, a folder in the temporary folder by
-   * default; false always runs setup fresh.
+   * Where installs are kept for later runs to reuse; RECOVERY_PROBE_SETUP_CACHE when not
+   * given. With neither, setup always runs fresh.
    */
-  setupCache?: string | false
+  setupCache?: string
   /** Where the runs are kept; .recovery-probe/verify by default. */
   directory?: string
   runCommand?: CheckRunner

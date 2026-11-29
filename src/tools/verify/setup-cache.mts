@@ -3,13 +3,11 @@ import {
   mkdir,
   readdir,
   readFile,
-  realpath,
   rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { isDeepStrictEqual } from 'node:util'
@@ -54,10 +52,6 @@ const KEPT = 3
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const messageOf = (error: unknown) => (error as Error).message
-
-/** The folder installs are kept in when the caller names none: in the temporary folder. */
-export const defaultSetupCache = async () =>
-  join(await realpath(tmpdir()), 'recovery-probe-setup-cache')
 
 /** Errors Windows gives while something, such as a virus scanner, briefly holds a file open. */
 const TRANSIENT = new Set(['EPERM', 'EACCES', 'EBUSY'])
@@ -211,7 +205,11 @@ async function planFor(
   { setup, env, cache, commit }: SetupInputs,
   checkout: string,
 ): Promise<(ReusePlan & { cache: string }) | { notReusable: string }> {
-  if (cache === false) return { notReusable: 'reusing setup is turned off' }
+  if (cache === false)
+    return {
+      notReusable:
+        'setup reuse is off: --setup-cache or RECOVERY_PROBE_SETUP_CACHE turns it on',
+    }
   try {
     const plan = await reusePlan(setup, env, commit, checkout)
     if ('notReusable' in plan) return plan

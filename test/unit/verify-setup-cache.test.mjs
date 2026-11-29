@@ -183,13 +183,19 @@ const TEST_ENV = [
   'FAKE_NPM_OUTSIDE',
   'HOME',
   'USERPROFILE',
+  'RECOVERY_PROBE_SETUP_CACHE',
 ]
 
 /** Runs `work` inside the repository with the stand-in's log set, then removes everything. */
 async function inside(setup, work) {
   const previous = process.cwd()
   const saved = TEST_ENV.map((name) => [name, process.env[name]])
-  for (const name of ['CI', 'FAKE_NPM_FLAVOR', 'FAKE_NPM_OUTSIDE'])
+  for (const name of [
+    'CI',
+    'FAKE_NPM_FLAVOR',
+    'FAKE_NPM_OUTSIDE',
+    'RECOVERY_PROBE_SETUP_CACHE',
+  ])
     delete process.env[name]
   process.env.FAKE_NPM_LOG = setup.installs
   process.chdir(setup.repo)
@@ -605,68 +611,46 @@ test('saving an entry waits out a file held open in it, as a virus scanner does 
   )
 })
 
-test('reuse can be turned off, and its flags go with --policy, one at a time', async () => {
+test('reuse is off unless a folder is named, by the flag or the variable', async () => {
   const setup = await project()
   await inside(setup, async () => {
     const off = await verifyPolicy({
       policy: 'recovery-probe.policy.json',
       base: 'main',
-      setupCache: false,
     })
     assert.deepEqual(modes(off), ['fresh', 'fresh'])
-    assert.equal(
-      off.environment.setup.base.notReusable,
-      'reusing setup is turned off',
-    )
-    const env = { ...process.env }
+    assert.match(off.environment.setup.base.notReusable, /setup reuse is off/)
+
+    /** @type {NodeJS.ProcessEnv} */
+    const env = { ...process.env, RECOVERY_PROBE_SETUP_CACHE: setup.cache }
     delete env.CI
-    const flagged = spawnSync(
+    const viaVariable = spawnSync(
       process.execPath,
-      [cli, 'verify', '--policy', 'recovery-probe.policy.json'].concat([
+      [
+        cli,
+        'verify',
+        '--policy',
+        'recovery-probe.policy.json',
         '--base',
         'main',
-        '--no-setup-cache',
-      ]),
+      ],
       { cwd: setup.repo, env, encoding: 'utf8' },
     )
-    assert.notEqual(flagged.status, 3, flagged.stderr)
+    assert.notEqual(viaVariable.status, 3, viaVariable.stderr)
     const summary = JSON.parse(
       await readFile(
         join(setup.repo, '.recovery-probe', 'verify', 'summary.json'),
         'utf8',
       ),
     )
-    assert.equal(
-      summary.environment.setup.candidate.notReusable,
-      'reusing setup is turned off',
-    )
-    assert.deepEqual(await entriesOf(setup.cache), [])
+    assert.deepEqual(modes(summary), ['fresh', 'reused'])
+    assert.equal((await entriesOf(setup.cache)).length, 1)
   })
-  /** @type {[string[], RegExp][]} */
-  const misuses = [
-    [
-      ['--setup-cache', 'x'],
-      /--setup-cache and --no-setup-cache go with --policy/,
-    ],
-    [['--no-setup-cache'], /go with --policy/],
-    [
-      [
-        '--policy',
-        'p.json',
-        '--base',
-        'main',
-        '--setup-cache',
-        'x',
-        '--no-setup-cache',
-      ],
-      /not both/,
-    ],
-  ]
-  for (const [args, message] of misuses) {
-    const usage = spawnSync(process.execPath, [cli, 'verify', ...args], {
-      encoding: 'utf8',
-    })
-    assert.equal(usage.status, 3, args.join(' '))
-    assert.match(usage.stderr, message, args.join(' '))
-  }
+  const usage = spawnSync(
+    process.execPath,
+    [cli, 'verify', '--setup-cache', 'x'],
+    { encoding: 'utf8' },
+  )
+  assert.equal(usage.status, 3)
+  assert.match(usage.stderr, /--setup-cache goes with --policy/)
 })
