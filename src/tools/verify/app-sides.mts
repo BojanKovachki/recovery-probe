@@ -10,7 +10,7 @@ import {
 import { openBrowser, startApp, type AppBrowser } from './apps.mjs'
 import { withApprovedFiles, type BehaviorCriteria } from './criteria.mjs'
 import { attemptOf, executionOf } from './plan-claims.mjs'
-import { setupOnce } from './project-checks.mjs'
+import { setupOnce } from './side-setup.mjs'
 import type { PolicyClaim } from './policy.mjs'
 import type { PolicyContext } from './policy-claims.mjs'
 import type { ExecutionStatus } from './rules.mjs'

@@ -18,10 +18,14 @@ import {
   type PolicyContext,
 } from './policy-claims.mjs'
 import { decideClaim, type ExecutionStatus } from './rules.mjs'
+import {
+  namesOrigin,
+  type SetupRecord,
+  type SideSetup,
+} from './setup-cache.mjs'
 import { stopIfAborted } from './side.mjs'
-import type { Claim } from './types.mjs'
-
-export type Side = 'base' | 'candidate'
+import { policyEnv, setUpAgain, sideSetup, type Side } from './side-setup.mjs'
+import type { Claim, ClaimAttempt } from './types.mjs'
 
 export interface ProjectAttempt {
   n: number
@@ -37,48 +41,12 @@ export interface ProjectSide {
   /** A command changed tracked files; they were put back before the next one. */
   modifiedTracked: boolean
   gap?: string
+  /** The attempts that ran with a reused install before a fresh one replaced it, and why. */
+  reusedSetup?: { attempts: ProjectAttempt[]; gap: string }
 }
 
-/** The variables the policy names, with the values verify itself was given. */
-export const policyEnv = (names: string[]) =>
-  Object.fromEntries(
-    names.flatMap((name) =>
-      process.env[name] === undefined ? [] : [[name, process.env[name]!]],
-    ),
-  )
-
-const tail = (output: string) => output.trim().split('\n').slice(-3).join(' / ')
-
-/** Runs the policy's setup in `side`'s checkout; why it failed, if it did. */
-async function runSetup(context: PolicyContext, side: Side) {
-  const { policy, budget, directory } = context
-  const checkout = (await context.checkouts())[side]
-  const folder = join(directory, 'policy', side)
-  await mkdir(folder, { recursive: true, mode: 0o700 })
-  for (const [i, command] of policy.setup.entries()) {
-    const result = await runCommand(
-      command,
-      checkout,
-      Math.max(1000, budget.workLeftMs()),
-      { env: policyEnv(policy.env), log: join(folder, `setup-${i + 1}.log`) },
-    )
-    if (result.code !== 0)
-      return `${command.join(' ')} ${result.timedOut ? 'timed out' : `exited with ${result.code}`}: ${tail(result.output)}`
-    if (await trackedFilesChanged(checkout))
-      return `${command.join(' ')} changed tracked files`
-  }
-  return undefined
-}
-
-/** The policy's setup, run once per side before the first command or launch there. */
-export function setupOnce(context: PolicyContext, side: Side) {
-  let setup = context.setups.get(side)
-  if (!setup) {
-    setup = runSetup(context, side)
-    context.setups.set(side, setup)
-  }
-  return setup
-}
+/** What an attempt's record says about how it ran, besides its result. */
+type Marks = Pick<ClaimAttempt, 'afterFreshSetup'>
 
 const statusOf = (attempts: ProjectAttempt[]): ExecutionStatus => {
   const stopped = attempts.find(({ result }) => result.timedOut || result.error)
@@ -90,7 +58,7 @@ const statusOf = (attempts: ProjectAttempt[]): ExecutionStatus => {
 async function attemptIn(
   context: PolicyContext,
   check: ProjectCheck,
-  where: { checkout: string; folder: string; side: Side },
+  where: { checkout: string; folder: string; side: Side; marks: Marks },
   n: number,
 ): Promise<ProjectAttempt> {
   const file = join(where.folder, `attempt-${n}.log`)
@@ -110,6 +78,7 @@ async function attemptIn(
     exitCode: result.code,
     ...(result.timedOut ? { stopped: 'timed-out' as const } : {}),
     log: shownIn(context.directory, file),
+    ...where.marks,
   })
   return {
     n,
@@ -119,24 +88,23 @@ async function attemptIn(
   }
 }
 
+const setupFailed = (failure: string): ProjectSide => ({
+  status: 'failed-to-start',
+  attempts: [],
+  modifiedTracked: false,
+  gap: `SETUP_FAILED: ${failure}`,
+})
+
 /** Runs a project check `attempts` times in `side`'s checkout, each under its own timeout. */
-export async function runProjectSide(
+async function attemptsOn(
   context: PolicyContext,
   check: ProjectCheck,
-  side: Side,
+  where: { side: Side; folder: string },
+  marks: Marks = {},
 ): Promise<ProjectSide> {
-  const { budget, directory, options } = context
-  const failure = await setupOnce(context, side)
-  if (failure)
-    return {
-      status: 'failed-to-start',
-      attempts: [],
-      modifiedTracked: false,
-      gap: `SETUP_FAILED: ${failure}`,
-    }
-  const checkout = (await context.checkouts())[side]
-  const folder = join(directory, 'policy', side, 'project', check.id)
-  await mkdir(folder, { recursive: true, mode: 0o700 })
+  const { budget, options } = context
+  const checkout = (await context.checkouts())[where.side]
+  await mkdir(where.folder, { recursive: true, mode: 0o700 })
   const attempts: ProjectAttempt[] = []
   let modifiedTracked = false
   for (let n = 1; n <= check.attempts; n++) {
@@ -151,13 +119,51 @@ export async function runProjectSide(
     const attempt = await attemptIn(
       context,
       check,
-      { checkout, folder, side },
+      { checkout, ...where, marks },
       n,
     )
     attempts.push(attempt)
     modifiedTracked = (await trackedFilesChanged(checkout)) || modifiedTracked
   }
   return { status: statusOf(attempts), attempts, modifiedTracked }
+}
+
+/**
+ * Runs a project check on one side. When it fails with a reused install and its output names
+ * the folder that install was made in, such as an absolute path baked into a package, the side
+ * gets a fresh install and the check runs again; both sets of attempts are kept.
+ */
+export async function runProjectSide(
+  context: PolicyContext,
+  check: ProjectCheck,
+  side: Side,
+): Promise<ProjectSide> {
+  const setup = await sideSetup(context, side)
+  if (setup.failure) return setupFailed(setup.failure)
+  const folder = join(context.directory, 'policy', side, 'project', check.id)
+  const result = await attemptsOn(context, check, { side, folder })
+  const origin = setup.reused?.origin
+  const namedOrigin = result.attempts.some(
+    ({ result: run }) =>
+      run.code !== 0 &&
+      origin !== undefined &&
+      namesOrigin(`${run.output}\n${run.error ?? ''}`, origin),
+  )
+  if (!namedOrigin) return result
+  const reason = `${check.id} failed with the reused install and named the folder it was made in`
+  const again = await setUpAgain(context, side, setup, reason)
+  const reusedSetup = {
+    attempts: result.attempts,
+    gap: `SETUP_REUSE_RETRIED: ${reason}, so the side was set up fresh and the check ran again`,
+  }
+  if (again.failure) return { ...setupFailed(again.failure), reusedSetup }
+  const retried = await attemptsOn(
+    context,
+    check,
+    { side, folder: join(folder, 'after-fresh-setup') },
+    { afterFreshSetup: true },
+  )
+  return { ...retried, reusedSetup }
 }
 
 const passed = (side: ProjectSide) =>
@@ -187,7 +193,9 @@ const sideGaps = (base: ProjectSide, candidate: ProjectSide) => [
   ...(candidate.modifiedTracked
     ? ['CHECK_MODIFIED_TRACKED_FILES: the command changed tracked files']
     : []),
+  ...(candidate.reusedSetup ? [candidate.reusedSetup.gap] : []),
   ...(candidate.gap ? [candidate.gap] : []),
+  ...(base.reusedSetup ? [`BASE: ${base.reusedSetup.gap}`] : []),
   ...(base.gap ? [`BASE: ${base.gap}`] : []),
   ...(base.status === 'completed' ? [] : [`BASE: ${base.status}`]),
   ...(base.modifiedTracked
@@ -238,7 +246,9 @@ export async function projectClaim(
     },
     baseline: { status: base.status, comparison },
     evidence: await logFiles(context.directory, [
+      ...(base.reusedSetup?.attempts ?? []),
       ...base.attempts,
+      ...(candidate.reusedSetup?.attempts ?? []),
       ...candidate.attempts,
     ]),
     gaps: [...sideGaps(base, candidate), COMMAND_LEVEL],
@@ -252,8 +262,15 @@ const LOCKFILES = [
   'pnpm-lock.yaml',
 ]
 
-/** The fingerprint commands ran with, and each side's lockfiles: a difference is part of the change. */
-export async function environmentOf(sides: Sides, names: string[]) {
+/**
+ * The fingerprint commands ran with, each side's lockfiles (a difference is part of the change),
+ * and how each side's setup ran.
+ */
+export async function environmentOf(
+  sides: Sides,
+  names: string[],
+  setups: Map<Side, Promise<SideSetup>>,
+) {
   const lockfiles = { base: {}, candidate: {} } as Record<
     Side,
     Record<string, string>
@@ -263,6 +280,11 @@ export async function environmentOf(sides: Sides, names: string[]) {
       const bytes = await blobAt(sides.root, sides[side], path)
       if (bytes) lockfiles[side][path] = sha256(bytes)
     }
+  const setup: Partial<Record<Side, SetupRecord>> = {}
+  for (const [side, pending] of setups) {
+    const { record } = await pending.catch((): SideSetup => ({}))
+    if (record) setup[side] = record
+  }
   return {
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
@@ -271,5 +293,6 @@ export async function environmentOf(sides: Sides, names: string[]) {
       ...Object.keys(policyEnv(names)),
     ].sort(),
     lockfiles,
+    ...(Object.keys(setup).length ? { setup } : {}),
   }
 }
