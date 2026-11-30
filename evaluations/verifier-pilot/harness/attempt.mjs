@@ -20,16 +20,43 @@ export const sessionFolder = (run, id) =>
 /** Where a session's record lives: the grading folder, which agents are denied. */
 export const recordFolder = (grading, run, id) => join(grading, 'runs', run, id)
 
-/** The cost the agent's output reports in `field`, or 'missing': never a guessed zero. */
-export async function costOf(transcript, field) {
+/**
+ * A session's cost and where it comes from: the total the agent's output reports in `field`;
+ * else, for a session stopped before it reported one, an estimate from the token use its
+ * messages record, at `prices` in US$ per million tokens; else 'missing', never a guessed zero.
+ * @returns {Promise<{ costUsd: number | 'missing', costFrom?: 'reported' | 'token use' }>}
+ */
+export async function costOf(transcript, field, prices) {
   const text = await readFile(transcript, 'utf8').catch(() => '')
-  const lines = text.trim().split('\n').reverse()
-  for (const line of lines)
+  const events = text.split('\n').flatMap((line) => {
     try {
-      const value = JSON.parse(line)?.[field]
-      if (typeof value === 'number') return value
-    } catch {}
-  return 'missing'
+      return [JSON.parse(line)]
+    } catch {
+      return []
+    }
+  })
+  const reported = events.findLast(
+    (event) => typeof event?.[field] === 'number',
+  )
+  if (reported) return { costUsd: reported[field], costFrom: 'reported' }
+  // The stream repeats a message's usage with each of its content blocks: count each message once.
+  const usage = new Map()
+  for (const { type, message } of events.filter(Boolean))
+    if (type === 'assistant' && message?.id && message.usage)
+      usage.set(message.id, message.usage)
+  if (!prices || !usage.size) return { costUsd: 'missing' }
+  let perMillion = 0
+  for (const used of usage.values()) {
+    const written = used.cache_creation_input_tokens ?? 0
+    const writtenForAnHour = used.cache_creation?.ephemeral_1h_input_tokens ?? 0
+    perMillion +=
+      (used.input_tokens ?? 0) * prices.input +
+      (used.output_tokens ?? 0) * prices.output +
+      (used.cache_read_input_tokens ?? 0) * prices.cacheRead +
+      (written - writtenForAnHour) * prices.cacheWrite5m +
+      writtenForAnHour * prices.cacheWrite1h
+  }
+  return { costUsd: perMillion / 1e6, costFrom: 'token use' }
 }
 
 /** `template` with each {name} replaced by its value. */
@@ -117,7 +144,11 @@ export async function runSession({
             : 'failed',
       exitCode: result.code,
       durationMs: Math.round(performance.now() - started),
-      costUsd: await costOf(transcript, pilot.agent.costField),
+      ...(await costOf(
+        transcript,
+        pilot.agent.costField,
+        pilot.agent.prices?.[agent.values.model],
+      )),
       denied: prepared.denied,
       endedAt: new Date().toISOString(),
     })

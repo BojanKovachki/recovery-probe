@@ -3,7 +3,7 @@
 // settings deny it.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { isInside, repository } from './grading.mjs'
@@ -74,6 +74,8 @@ async function checkOut(testCase, arm, folder) {
     testCase.buggyCommit,
   )
   await git(workspace, 'checkout', '-q', '--detach', 'FETCH_HEAD')
+  // It names the repository fetched from, whose history holds the fix.
+  await rm(join(workspace, '.git', 'FETCH_HEAD'))
   await refuseIncomplete(workspace, testCase.buggyCommit)
   // What running the app needs, such as a stand-in for its backend, goes to both arms alike.
   const common = join(testCase.folder, 'common')
