@@ -11,7 +11,8 @@
       "--model",
       "{model}",
       "--output-format",
-      "json",
+      "stream-json",
+      "--verbose",
       "--no-session-persistence",
       "--setting-sources",
       "project",
@@ -23,9 +24,22 @@
       "--disable-slash-commands",
       "--permission-mode",
       "acceptEdits",
+      "--allowedTools",
+      "Bash,mcp__recovery-probe",
       "--disallowedTools",
-      "WebFetch,WebSearch"
+      "WebFetch,WebSearch",
+      "--permission-prompts",
+      "none"
     ],
-    "costField": "total_cost_usd"
+    "costField": "total_cost_usd",
+    "prices": {
+      "claude-sonnet-5-5": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite5m": 2.5,
+        "cacheWrite1h": 4
+      }
+    }
   }
 }

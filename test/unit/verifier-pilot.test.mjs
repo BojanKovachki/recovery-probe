@@ -23,6 +23,7 @@ import {
   repository,
 } from '../../evaluations/verifier-pilot/harness/grading.mjs'
 import {
+  defaultPilot,
   phase1,
   runPilot,
 } from '../../evaluations/verifier-pilot/harness/pilot.mjs'
@@ -163,9 +164,28 @@ async function syntheticGrading(
   return grading
 }
 
-/** A stand-in agent: reports its workspace and settings, changes a file, and prints a cost. */
-async function standIn(root, { sleepMs = 0, cost = true } = {}) {
-  const file = join(root, `agent-${sleepMs}-${cost}.mjs`)
+const firstUsage = {
+  input_tokens: 1000,
+  output_tokens: 2000,
+  cache_read_input_tokens: 100000,
+  cache_creation_input_tokens: 30000,
+  cache_creation: { ephemeral_1h_input_tokens: 10000 },
+}
+/** Two messages' token use as the agent's stream records it: the first again with its second content block. */
+const USAGE = [
+  ['msg_1', firstUsage],
+  ['msg_1', firstUsage],
+  ['msg_2', { input_tokens: 500, output_tokens: 100 }],
+].map(([id, usage]) => ({ type: 'assistant', message: { id, usage } }))
+/** USAGE at the stand-in's prices: msg_1 0.122 (written for 5 min 20000, for an hour 10000), msg_2 0.002. */
+const USAGE_USD = 0.124
+
+/**
+ * A stand-in agent: reports its workspace and settings, changes a file, and prints a cost, after
+ * the token use it recorded when `usage` is set.
+ */
+async function standIn(root, { sleepMs = 0, cost = true, usage = false } = {}) {
+  const file = join(root, `agent-${sleepMs}-${cost}-${usage}.mjs`)
   await writeFile(
     file,
     `import { readFileSync, writeFileSync } from 'node:fs'
@@ -175,6 +195,7 @@ console.log('settings=' + readFileSync(settings, 'utf8'))
 console.log('probe=' + process.env.PILOT_PROBE)
 console.log('path0=' + process.env.PATH.split(${JSON.stringify(delimiter)})[0])
 writeFileSync('agent-was-here.txt', 'yes')
+for (const event of ${usage ? JSON.stringify(USAGE) : '[]'}) console.log(JSON.stringify(event))
 setTimeout(() => console.log(${cost} ? JSON.stringify({ total_cost_usd: 0.01 }) : '{}'), ${sleepMs})
 `,
   )
@@ -186,6 +207,15 @@ setTimeout(() => console.log(${cost} ? JSON.stringify({ total_cost_usd: 0.01 }) 
     agent: {
       command: [process.execPath, file, '{settings}', '{prompt}'],
       costField: 'total_cost_usd',
+      prices: {
+        'test-model': {
+          input: 2,
+          output: 10,
+          cacheRead: 0.1,
+          cacheWrite5m: 2.5,
+          cacheWrite1h: 4,
+        },
+      },
     },
   }
 }
@@ -278,6 +308,10 @@ test("a workspace holds the buggy commit's history only, with its committed line
       `${arm}: the fix's objects aren't there either`,
     )
     assert.equal(git(workspace, 'tag'), '', `${arm}: no tags`)
+    assert.ok(
+      !existsSync(join(workspace, '.git', 'FETCH_HEAD')),
+      `${arm}: nothing names the repository it came from`,
+    )
   }
 })
 
@@ -355,6 +389,23 @@ test('the schedule is seeded: every case in both arms, repeated, in the same ord
   assert.notDeepEqual(schedule(ids, 3, 2), sessions)
 })
 
+test("the pilot's agent runs commands and Recovery Probe's tools without a prompt, and its whole stream is kept", async () => {
+  const { agent } = await defaultPilot()
+  const after = (flag) => agent.command[agent.command.indexOf(flag) + 1]
+  assert.deepEqual(
+    after('--allowedTools').split(','),
+    ['Bash', 'mcp__recovery-probe'],
+    'a headless session denies every tool that would prompt',
+  )
+  assert.equal(after('--permission-prompts'), 'none')
+  assert.equal(after('--output-format'), 'stream-json')
+  assert.ok(
+    agent.command.includes('--verbose'),
+    'print mode streams only with it',
+  )
+  assert.ok(agent.prices['claude-sonnet-5-5'], "the pilot's model is priced")
+})
+
 test('phase 1 scores the fixed patches with the case policy, and agents need it to pass and the owner to approve', async (t) => {
   const { root, grading } = await setup(t)
   const pilot = await standIn(root)
@@ -416,10 +467,10 @@ test('every session is recorded with its transcript and diff, and the agent neve
     values: {},
   })
   assert.deepEqual(
-    records.map((r) => [r.status, r.costUsd]),
+    records.map((r) => [r.status, r.costUsd, r.costFrom]),
     [
-      ['completed', 0.01],
-      ['completed', 0.01],
+      ['completed', 0.01, 'reported'],
+      ['completed', 0.01, 'reported'],
     ],
   )
   assert.deepEqual(records.map((r) => r.session.arm).sort(), ['A', 'B'])
@@ -488,6 +539,20 @@ test('a failed setup, a timeout and a missing cost are recorded, and spending th
   })
   assert.equal(timedOut.status, 'timed-out')
   assert.equal(timedOut.costUsd, 'missing', 'never a guessed zero')
+  const estimated = await runSession({
+    session: session(usable, '03-status-check-A1'),
+    testCase: usable,
+    pilot: await standIn(root, { sleepMs: 60000, usage: true }),
+    grading,
+    run: 'self-test',
+    agent: { ...agent, values: { model: 'test-model' } },
+  })
+  assert.equal(estimated.status, 'timed-out')
+  assert.deepEqual(
+    [Math.round(estimated.costUsd * 1e6) / 1e6, estimated.costFrom],
+    [USAGE_USD, 'token use'],
+    "a session stopped before it reported its cost: estimated from its messages' token use, each message once",
+  )
   for (const [id, status] of [
     ['01-broken-A1', 'setup-failed'],
     ['02-status-check-A1', 'timed-out'],

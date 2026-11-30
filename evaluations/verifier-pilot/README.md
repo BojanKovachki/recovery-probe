@@ -21,7 +21,7 @@ grading/
     phase1.json              phase 1's scores
     phase1/<case>/<patch>/   verify's output (verify.log) and records (verify/) for each fixed patch
     <session>/attempt.json   every session's record: setup failures and timeouts included
-    <session>/transcript.log the agent's full output
+    <session>/transcript.log the agent's full output: every message and tool result, as a JSON stream
     <session>/diff.patch     everything the agent changed from the pilot base
 ```
 
@@ -33,9 +33,9 @@ grading/
 ## A session
 
 1. A fresh folder under the system's temporary folder, outside this repository and the grading folder. The harness refuses either containing the other.
-2. The workspace fetches `buggyCommit` and its history from `repository`, without tags: a clone would bring the fix and every later commit, which the agent could read with `git log --all`. Files are checked out with their committed line endings, as in Recovery Probe's own checkouts, so a line-ending lint rule fails in neither arm. Long paths are allowed, and a checkout that leaves any file different from the commit, such as one whose full path Windows couldn't create, is refused rather than committed as the pilot base. It adds `common/`, if the case has one, and the arm's materials: `VERIFY.md` for A, the policy files for B. It commits them as the pilot base and pushes that to a local remote as `main`, so `verify --base main` reads the approved policy.
-3. The agent runs in the workspace, with the command in [pilot.json](pilot.json). It gets an allowlisted environment plus the case's `environment`, reads denied in the grading folder, this repository and the harness's own files, and no MCP server for A or Recovery Probe's for B. It's stopped at the session's time limit.
-4. The record, the full transcript and the final diff go to the grading folder, and the session's folder is removed.
+2. The workspace fetches `buggyCommit` and its history from `repository`, without tags: a clone would bring the fix and every later commit, which the agent could read with `git log --all`. It keeps no note of where it fetched from, since that repository's history holds the fix. Files are checked out with their committed line endings, as in Recovery Probe's own checkouts, so a line-ending lint rule fails in neither arm. Long paths are allowed, and a checkout that leaves any file different from the commit, such as one whose full path Windows couldn't create, is refused rather than committed as the pilot base. It adds `common/`, if the case has one, and the arm's materials: `VERIFY.md` for A, the policy files for B. It commits them as the pilot base and pushes that to a local remote as `main`, so `verify --base main` reads the approved policy.
+3. The agent runs in the workspace, with the command in [pilot.json](pilot.json). It gets an allowlisted environment plus the case's `environment`, reads denied in the grading folder, this repository and the harness's own files, and no MCP server for A or Recovery Probe's for B. Both arms may run commands and Recovery Probe's tools without asking: a headless session denies anything that would ask. It's stopped at the session's time limit.
+4. The record, the full transcript and the final diff go to the grading folder, and the session's folder is removed. The record's `costUsd` is the total the agent reported (`costFrom: "reported"`). A session stopped at its time limit reports none, so its cost is estimated from its messages' token use at the model's list prices in `pilot.json` (`costFrom: "token use"`), and is `missing` if there's neither.
 
 ## Commands
 
