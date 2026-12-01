@@ -39,19 +39,35 @@ export async function costOf(transcript, field, prices) {
     (event) => typeof event?.[field] === 'number',
   )
   if (reported) return { costUsd: reported[field], costFrom: 'reported' }
-  // The stream repeats a message's usage with each of its content blocks: count each message once.
+  // Each message's usage as it started, which the stream repeats with each of its content blocks,
+  // and its final output count, which only its message_delta stream event carries.
   const usage = new Map()
-  for (const { type, message } of events.filter(Boolean))
-    if (type === 'assistant' && message?.id && message.usage)
-      usage.set(message.id, message.usage)
+  const output = new Map()
+  // The message each agent is streaming, by the tool use that started the agent (null: the main one).
+  const streaming = new Map()
+  for (const event of events.filter(Boolean)) {
+    if (event.type === 'assistant' && event.message?.id && event.message.usage)
+      usage.set(event.message.id, event.message.usage)
+    if (event.type !== 'stream_event') continue
+    const { event: part, parent_tool_use_id: agent = null } = event
+    if (part?.type === 'message_start' && part.message?.id) {
+      streaming.set(agent, part.message.id)
+      if (!usage.has(part.message.id) && part.message.usage)
+        usage.set(part.message.id, part.message.usage)
+    } else if (
+      part?.type === 'message_delta' &&
+      typeof part.usage?.output_tokens === 'number'
+    )
+      output.set(streaming.get(agent), part.usage.output_tokens)
+  }
   if (!prices || !usage.size) return { costUsd: 'missing' }
   let perMillion = 0
-  for (const used of usage.values()) {
+  for (const [id, used] of usage) {
     const written = used.cache_creation_input_tokens ?? 0
     const writtenForAnHour = used.cache_creation?.ephemeral_1h_input_tokens ?? 0
     perMillion +=
       (used.input_tokens ?? 0) * prices.input +
-      (used.output_tokens ?? 0) * prices.output +
+      (output.get(id) ?? used.output_tokens ?? 0) * prices.output +
       (used.cache_read_input_tokens ?? 0) * prices.cacheRead +
       (written - writtenForAnHour) * prices.cacheWrite5m +
       writtenForAnHour * prices.cacheWrite1h
@@ -108,6 +124,7 @@ export async function runSession({
         folder,
         grading,
         cli: agent.recoveryProbe,
+        setupCache: agent.setupCache,
       })
     } catch (error) {
       Object.assign(record, {

@@ -104,9 +104,17 @@ async function checkOut(testCase, arm, folder) {
 
 /**
  * Prepares a session in `folder`. Refuses a workspace inside the grading folder or the
- * repository, or the other way round, before anything is written.
+ * repository, or the other way round, before anything is written. With `setupCache`, arm B's
+ * Recovery Probe keeps installs there for later verifications to reuse.
  */
-export async function prepareSession({ testCase, arm, folder, grading, cli }) {
+export async function prepareSession({
+  testCase,
+  arm,
+  folder,
+  grading,
+  cli,
+  setupCache,
+}) {
   const workspace = join(folder, 'workspace')
   for (const [place, name] of [
     [grading, 'the grading folder'],
@@ -130,7 +138,15 @@ export async function prepareSession({ testCase, arm, folder, grading, cli }) {
   const mcpConfig = join(folder, 'harness', 'mcp.json')
   const servers =
     arm === 'B'
-      ? { 'recovery-probe': { command: process.execPath, args: [cli, 'mcp'] } }
+      ? {
+          'recovery-probe': {
+            command: process.execPath,
+            args: [cli, 'mcp'],
+            ...(setupCache && {
+              env: { RECOVERY_PROBE_SETUP_CACHE: setupCache },
+            }),
+          },
+        }
       : {}
   await writeFile(mcpConfig, JSON.stringify({ mcpServers: servers }))
   const issue = await readFile(join(testCase.folder, 'ISSUE.md'), 'utf8')
