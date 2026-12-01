@@ -171,27 +171,53 @@ const firstUsage = {
   cache_creation_input_tokens: 30000,
   cache_creation: { ephemeral_1h_input_tokens: 10000 },
 }
-/** Two messages' token use as the agent's stream records it: the first again with its second content block. */
+/**
+ * Token use as the agent's stream records it: each message's usage as it started, again with each
+ * of its content blocks, and its final output count only at its end. Two subagents' messages
+ * (msg_2, msg_3) stream at once; msg_4 is stopped before its first content block.
+ */
+const atStart = { ...firstUsage, output_tokens: 1 }
+const small = { input_tokens: 500, output_tokens: 1 }
+const part = (event, agent = null) => ({
+  type: 'stream_event',
+  event,
+  parent_tool_use_id: agent,
+})
+const start = (id, usage, agent) =>
+  part({ type: 'message_start', message: { id, usage } }, agent)
+const end = (outputTokens, agent) =>
+  part({ type: 'message_delta', usage: { output_tokens: outputTokens } }, agent)
+const block = (id, usage) => ({ type: 'assistant', message: { id, usage } })
 const USAGE = [
-  ['msg_1', firstUsage],
-  ['msg_1', firstUsage],
-  ['msg_2', { input_tokens: 500, output_tokens: 100 }],
-].map(([id, usage]) => ({ type: 'assistant', message: { id, usage } }))
-/** USAGE at the stand-in's prices: msg_1 0.122 (written for 5 min 20000, for an hour 10000), msg_2 0.002. */
-const USAGE_USD = 0.124
+  start('msg_1', atStart),
+  block('msg_1', atStart),
+  block('msg_1', atStart),
+  end(2000),
+  start('msg_2', small, 'toolu_a'),
+  start('msg_3', small, 'toolu_b'),
+  block('msg_2', small),
+  block('msg_3', small),
+  end(100, 'toolu_a'),
+  end(50, 'toolu_b'),
+  start('msg_4', { input_tokens: 1000, output_tokens: 1 }),
+]
+/** USAGE at the stand-in's prices: msg_1 0.122 (written for 5 min 20000, for an hour 10000), msg_2 0.002, msg_3 0.0015, msg_4 0.00201. */
+const USAGE_USD = 0.12751
 
 /**
- * A stand-in agent: reports its workspace and settings, changes a file, and prints a cost, after
- * the token use it recorded when `usage` is set.
+ * A stand-in agent: reports its workspace, settings and MCP servers, changes a file, and prints a
+ * cost, after the token use it recorded when `usage` is set.
  */
 async function standIn(root, { sleepMs = 0, cost = true, usage = false } = {}) {
   const file = join(root, `agent-${sleepMs}-${cost}-${usage}.mjs`)
   await writeFile(
     file,
     `import { readFileSync, writeFileSync } from 'node:fs'
-const [settings] = process.argv.slice(2)
+const [settings, mcpConfig] = process.argv.slice(2)
 console.log('workspace=' + process.cwd())
 console.log('settings=' + readFileSync(settings, 'utf8'))
+console.log('mcp=' + readFileSync(mcpConfig, 'utf8'))
+console.log('cache=' + process.env.RECOVERY_PROBE_SETUP_CACHE)
 console.log('probe=' + process.env.PILOT_PROBE)
 console.log('path0=' + process.env.PATH.split(${JSON.stringify(delimiter)})[0])
 writeFileSync('agent-was-here.txt', 'yes')
@@ -205,7 +231,13 @@ setTimeout(() => console.log(${cost} ? JSON.stringify({ total_cost_usd: 0.01 }) 
     sessionMinutes: 30,
     budgetUsd: 50,
     agent: {
-      command: [process.execPath, file, '{settings}', '{prompt}'],
+      command: [
+        process.execPath,
+        file,
+        '{settings}',
+        '{mcpConfig}',
+        '{prompt}',
+      ],
       costField: 'total_cost_usd',
       prices: {
         'test-model': {
@@ -403,6 +435,10 @@ test("the pilot's agent runs commands and Recovery Probe's tools without a promp
     agent.command.includes('--verbose'),
     'print mode streams only with it',
   )
+  assert.ok(
+    agent.command.includes('--include-partial-messages'),
+    "only the partial-message events carry each message's final output count",
+  )
   assert.ok(agent.prices['claude-sonnet-5-5'], "the pilot's model is priced")
 })
 
@@ -451,8 +487,9 @@ test('phase 1 scores the fixed patches with the case policy, and agents need it 
   }
 })
 
-test('every session is recorded with its transcript and diff, and the agent never gets the grading folder', async (t) => {
+test("every session is recorded with its transcript and diff, the agent never gets the grading folder or the case's repository, and only arm B's Recovery Probe gets the setup cache", async (t) => {
   const { root, grading } = await setup(t)
+  const [testCase] = await readCases(grading)
   const pilot = await standIn(root)
   await approve(grading)
   await mkdir(join(grading, 'runs', 'self-test'), { recursive: true })
@@ -460,11 +497,13 @@ test('every session is recorded with its transcript and diff, and the agent neve
     join(grading, 'runs', 'self-test', 'phase1.json'),
     JSON.stringify([{ passed: true }]),
   )
+  const setupCache = join(root, 'setup-cache')
   const { records } = await runPilot({
     grading,
     run: 'self-test',
     pilot,
     values: {},
+    setupCache,
   })
   assert.deepEqual(
     records.map((r) => [r.status, r.costUsd, r.costFrom]),
@@ -499,6 +538,23 @@ test('every session is recorded with its transcript and diff, and the agent neve
       'denied in the settings',
     )
     assert.ok(saved.denied.includes(grading))
+    assert.ok(
+      transcript.includes(`Read(${everythingUnder(testCase.repository)})`),
+      "the case's local repository is denied: its history holds the fix",
+    )
+    const servers = JSON.parse(/mcp=(.*)/.exec(transcript)[1]).mcpServers
+    assert.deepEqual(
+      servers['recovery-probe']?.env,
+      record.session.arm === 'B'
+        ? { RECOVERY_PROBE_SETUP_CACHE: setupCache }
+        : undefined,
+      `${record.session.arm}: the setup cache goes to arm B's Recovery Probe only`,
+    )
+    assert.match(
+      transcript,
+      /cache=undefined/,
+      "never to an agent's own environment",
+    )
     assert.match(
       await readFile(join(folder, 'diff.patch'), 'utf8'),
       /agent-was-here\.txt/,
@@ -551,7 +607,7 @@ test('a failed setup, a timeout and a missing cost are recorded, and spending th
   assert.deepEqual(
     [Math.round(estimated.costUsd * 1e6) / 1e6, estimated.costFrom],
     [USAGE_USD, 'token use'],
-    "a session stopped before it reported its cost: estimated from its messages' token use, each message once",
+    "a session stopped before it reported its cost: estimated from its messages' token use, each message once, with the output count at its end",
   )
   for (const [id, status] of [
     ['01-broken-A1', 'setup-failed'],

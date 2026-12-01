@@ -1,10 +1,10 @@
 // The verifier pilot's harness. See ../PROTOCOL.md and ../README.md.
 //   node evaluations/verifier-pilot/harness/pilot.mjs plan --grading DIR
 //   node evaluations/verifier-pilot/harness/pilot.mjs phase1 --grading DIR --run NAME
-//   node evaluations/verifier-pilot/harness/pilot.mjs run --grading DIR --run NAME --cli PATH --model NAME [--limit N]
+//   node evaluations/verifier-pilot/harness/pilot.mjs run --grading DIR --run NAME --cli PATH --model NAME [--limit N] [--setup-cache DIR]
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { recordFolder, runSession } from './attempt.mjs'
@@ -77,7 +77,7 @@ const finished = async (grading, run, session) => {
  * Runs the agent sessions not yet recorded, in order. Refuses without the owner's approval or
  * before phase 1 passed, and stops at the approved budget.
  * @param {{ grading: string, run: string, pilot: any, values: Record<string, string>,
- *   limit?: number, sessionMs?: number }} options
+ *   limit?: number, sessionMs?: number, setupCache?: string }} options
  */
 export async function runPilot({
   grading,
@@ -86,6 +86,7 @@ export async function runPilot({
   values,
   limit = Infinity,
   sessionMs,
+  setupCache,
 }) {
   const { cases, sessions } = await plan({ grading, pilot })
   const approval = await approvalFor(grading, cases, pilot.budgetUsd)
@@ -108,6 +109,7 @@ export async function runPilot({
       values,
       recoveryProbe: CLI,
       sessionMs: sessionMs ?? pilot.sessionMinutes * 60000,
+      setupCache,
     }
     records.push(
       await runSession({ session, testCase, pilot, grading, run, agent }),
@@ -126,6 +128,7 @@ async function main(argv) {
       cli: { type: 'string' },
       model: { type: 'string' },
       limit: { type: 'string' },
+      'setup-cache': { type: 'string' },
     },
   })
   const grading = gradingFolder(values.grading)
@@ -157,6 +160,7 @@ async function main(argv) {
     pilot,
     values: { cli: values.cli, model: values.model },
     limit: values.limit ? Number(values.limit) : Infinity,
+    setupCache: values['setup-cache'] && resolve(values['setup-cache']),
   })
   for (const record of result.records)
     console.log(`${record.status.padEnd(14)} ${record.session.id}`)
