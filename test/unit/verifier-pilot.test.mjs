@@ -487,8 +487,9 @@ test('phase 1 scores the fixed patches with the case policy, and agents need it 
   }
 })
 
-test("every session is recorded with its transcript and diff, the agent never gets the grading folder, and only arm B's Recovery Probe gets the setup cache", async (t) => {
+test("every session is recorded with its transcript and diff, the agent never gets the grading folder or the case's repository, and only arm B's Recovery Probe gets the setup cache", async (t) => {
   const { root, grading } = await setup(t)
+  const [testCase] = await readCases(grading)
   const pilot = await standIn(root)
   await approve(grading)
   await mkdir(join(grading, 'runs', 'self-test'), { recursive: true })
@@ -537,6 +538,10 @@ test("every session is recorded with its transcript and diff, the agent never ge
       'denied in the settings',
     )
     assert.ok(saved.denied.includes(grading))
+    assert.ok(
+      transcript.includes(`Read(${everythingUnder(testCase.repository)})`),
+      "the case's local repository is denied: its history holds the fix",
+    )
     const servers = JSON.parse(/mcp=(.*)/.exec(transcript)[1]).mcpServers
     assert.deepEqual(
       servers['recovery-probe']?.env,

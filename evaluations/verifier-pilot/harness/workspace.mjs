@@ -124,7 +124,13 @@ export async function prepareSession({
       throw new Error(`A workspace must be outside ${name}, and not around it`)
   await mkdir(join(folder, 'harness'), { recursive: true })
   await checkOut(testCase, arm, folder)
-  const denied = [grading, repository, join(folder, 'harness')]
+  const denied = [
+    grading,
+    repository,
+    join(folder, 'harness'),
+    // A local repository's history holds the fix.
+    ...(existsSync(testCase.repository) ? [testCase.repository] : []),
+  ]
   const settings = join(folder, 'harness', 'settings.json')
   await writeFile(
     settings,
