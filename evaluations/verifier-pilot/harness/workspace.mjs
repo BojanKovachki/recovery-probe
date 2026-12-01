@@ -106,6 +106,8 @@ async function checkOut(testCase, arm, folder) {
  * Prepares a session in `folder`. Refuses a workspace inside the grading folder or the
  * repository, or the other way round, before anything is written. With `setupCache`, arm B's
  * Recovery Probe keeps installs there for later verifications to reuse.
+ * @param {{ testCase: any, arm: string, folder: string, grading: string, cli: string,
+ *   setupCache?: string }} options
  */
 export async function prepareSession({
   testCase,
