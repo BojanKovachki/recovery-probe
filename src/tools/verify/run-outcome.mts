@@ -21,6 +21,8 @@ interface RunContext extends Blocking {
   /** Every changed file, and what checked it. */
   files: FileCoverage[]
   signals: ReviewSignal[]
+  /** The approved policy turned the suspect scan off. */
+  scanOff?: boolean
 }
 
 /** One reason per unverified claim, run-level gap, and what else blocks the run. */
@@ -61,10 +63,17 @@ const detailOf = (claim: Claim) =>
     .find((gap) => gap.startsWith(`${claim.reason}: `))
     ?.slice(claim.reason.length + 2)
 
+/** The new ignore comments a person approves, when the scan waits for them. */
+const commentsToApprove = (waiting: Claim[], signals: ReviewSignal[]) =>
+  waiting.some((claim) => claim.reason === 'IGNORE_COMMENT_ADDED')
+    ? (signals.find((signal) => signal.code === 'IGNORE_COMMENT_ADDED')
+        ?.paths ?? [])
+    : []
+
 /** What a person must decide before the change counts as done, one phrase each. */
 function decisions(
   claims: Claim[],
-  { runGaps, uncovered, changedTests }: RunContext,
+  { runGaps, uncovered, changedTests, signals }: RunContext,
 ): string[] {
   const waiting = claims.filter((claim) => claim.waitingFor === 'person')
   const ids = (reason: string) =>
@@ -79,6 +88,7 @@ function decisions(
   ].filter((input) => !changedTests.includes(input))
   const changedExpectations = ids('EXPECTATION_CHANGED')
   const failingBefore = ids('FAILING_ON_BOTH')
+  const comments = commentsToApprove(waiting, signals)
   return [
     changedTests.length &&
       `approve the edited ${counted(changedTests.length, 'test')} ${listed(changedTests)}`,
@@ -93,6 +103,8 @@ function decisions(
         (claim) =>
           `settle the missing expectation of \`${claim.id}\`: ${detailOf(claim) ?? 'the base registry has no check for it'}`,
       ),
+    comments.length &&
+      `approve the ignore ${counted(comments.length, 'comment')} at ${listed(comments)} by merging ${comments.length === 1 ? 'it' : 'them'} into the base`,
     failingBefore.length &&
       `accept that ${listed(failingBefore)} already failed before the change`,
     runGaps.includes('BASE_NOT_ON_REMOTE') &&
@@ -146,7 +158,15 @@ function problems(claims: Claim[], { runGaps }: RunContext): string[] {
 }
 
 /** What a verified change rests on: the behavior claims that cover it, or only the project checks. */
-function verifiedHeadline({ files, signals }: RunContext) {
+function verifiedHeadline(context: RunContext) {
+  const scanOff = context.scanOff
+    ? ' The approved policy turns the suspect scan off.'
+    : ''
+  return `${restsOn(context)}${scanOff}`
+}
+
+/** The claims or checks a verified change rests on, in one sentence. */
+function restsOn({ files, signals }: RunContext) {
   const claims = [
     ...new Set(
       files

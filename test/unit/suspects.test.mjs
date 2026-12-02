@@ -1,14 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ts from 'typescript'
-import { scanSource } from '../../dist/tools/suspects/source.mjs'
+import {
+  scanSource,
+  scanSourceFindings,
+} from '../../dist/tools/suspects/source.mjs'
+import { scanForSuspects } from '../../dist/tools/suspects/scan.mjs'
 import {
   sourceFiles,
   changedSourceFiles,
+  lineChanges,
 } from '../../dist/tools/suspects/files.mjs'
 
 // The default import is the namespace scanSource takes, typed without its default.
@@ -201,6 +206,127 @@ test('lists the source files a branch changed, uncommitted and untracked ones in
       ['größe.ts', 'new.ts', 'old.ts', 'äpfel.ts'],
     )
   } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a suspect an ignore comment dismisses is kept aside, with the comment and its reason', () => {
+  /** @type {[string, [number, object]][]} */
+  const cases = [
+    [
+      '// recovery-probe-ignore: an empty cache is a cache miss\nconst cache = (await readCache()) ?? {}',
+      [2, { line: 1, reason: 'an empty cache is a cache miss' }],
+    ],
+    [
+      'const rows = load().catch(() => []) /* recovery-probe-ignore: rows are optional */',
+      [1, { line: 1, reason: 'rows are optional' }],
+    ],
+    [
+      '// recovery-probe-ignore\nconst rows = load().catch(() => [])',
+      [2, { line: 1 }],
+    ],
+    [
+      '// recovery-probe-ignore:   \nconst rows = load().catch(() => [])',
+      [2, { line: 1 }],
+    ],
+  ]
+  for (const [code, dismissed] of cases) {
+    const { suspects, ignored } = scanSourceFindings(
+      typescript,
+      'store.ts',
+      code,
+    )
+    assert.deepEqual(suspects, [], code)
+    assert.deepEqual(
+      ignored.map(({ line, ignore }) => [line, ignore]),
+      [dismissed],
+      code,
+    )
+  }
+})
+
+test('on changed lines, the scan says whether the change made each dismissal: a new or edited comment, or a new line under an old one', async () => {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), 'recovery-probe-ignored-')),
+  )
+  const git = (/** @type {string[]} */ ...args) =>
+    execFileSync('git', args, { cwd: root, stdio: 'pipe' })
+  const previous = process.cwd()
+  try {
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.email', 'test@example.test')
+    git('config', 'user.name', 'Test')
+    git('config', 'core.autocrlf', 'false')
+    await mkdir(join(root, 'src'))
+    await writeFile(
+      join(root, 'src/store.ts'),
+      [
+        '// recovery-probe-ignore: reviewed',
+        'export const a = (load) => load().catch(() => [])',
+        '// recovery-probe-ignore: also reviewed',
+        'export const keep = 1',
+        '',
+      ].join('\n'),
+    )
+    git('add', '.')
+    git('commit', '-q', '-m', 'start')
+    await writeFile(
+      join(root, 'src/store.ts'),
+      [
+        '// recovery-probe-ignore: reviewed',
+        'export const a = (read) => read().catch(() => [])',
+        '// recovery-probe-ignore: also reviewed',
+        'export const b = (load) => load().catch(() => [])',
+        'export const keep = 1',
+        '// recovery-probe-ignore: new',
+        'export const c = (load) => load().catch(() => [])',
+        'export const d = (load) => load().catch(() => [])',
+        '',
+      ].join('\n'),
+    )
+    await writeFile(
+      join(root, 'src/fresh.ts'),
+      '// recovery-probe-ignore: fresh\nexport const e = (load) => load().catch(() => [])\n',
+    )
+    const lines = (await lineChanges('main', { cwd: root })).get(
+      join(root, 'src', 'store.ts'),
+    )
+    assert.notEqual(lines, true)
+    assert.deepEqual(
+      lines === true || !lines
+        ? lines
+        : { changed: [...lines.changed], added: [...lines.added] },
+      { changed: [2, 4, 6, 7, 8], added: [4, 6, 7, 8] },
+      'an edited line is changed, an inserted one added too',
+    )
+    process.chdir(root)
+    const scan = await scanForSuspects({
+      changedSince: 'main',
+      changedLinesOnly: true,
+    })
+    assert.deepEqual(
+      scan.suspects.map(({ file, line }) => `${file}:${line}`),
+      ['src/store.ts:8'],
+    )
+    assert.deepEqual(
+      (scan.ignored ?? [])
+        .map(({ file, line, ignore }) => [`${file}:${line}`, ignore])
+        .sort(),
+      [
+        ['src/fresh.ts:2', { line: 1, reason: 'fresh', addedByChange: true }],
+        [
+          'src/store.ts:2',
+          { line: 1, reason: 'reviewed', addedByChange: false },
+        ],
+        [
+          'src/store.ts:4',
+          { line: 3, reason: 'also reviewed', addedByChange: true },
+        ],
+        ['src/store.ts:7', { line: 6, reason: 'new', addedByChange: true }],
+      ],
+    )
+  } finally {
+    process.chdir(previous)
     await rm(root, { recursive: true, force: true })
   }
 })

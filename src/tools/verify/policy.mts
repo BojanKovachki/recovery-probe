@@ -22,6 +22,7 @@ const KEYS = [
   'ignore',
   'env',
   'testFiles',
+  'suspectScan',
 ]
 
 /** Where tests usually live, used when a policy doesn't name its own. */
@@ -88,6 +89,8 @@ export interface Policy {
    * base, while an added one only shows for review.
    */
   testFiles: string[]
+  /** Whether verify scans the changed lines for suspects; false turns the scan off, as for a project without TypeScript. */
+  suspectScan: boolean
 }
 
 const commands = (value: unknown, where: string) => {
@@ -257,9 +260,11 @@ export function validatePolicy(input: unknown): Policy {
     apps = {},
     env = [],
     testFiles = DEFAULT_TEST_FILES,
+    suspectScan = true,
   } = policy
   ensure(isIntegerIn(runs, 1, 10), 'runs must be a whole number from 1 to 10')
   ensure(isRecord(apps), 'apps must map names to apps')
+  ensure(typeof suspectScan === 'boolean', 'suspectScan must be true or false')
   const result: Policy = {
     schema: POLICY_SCHEMA,
     runs: runs as number,
@@ -276,6 +281,7 @@ export function validatePolicy(input: unknown): Policy {
     ignore: patterns(ignore, 'ignore'),
     env: names(env, 'env', /^[A-Za-z_][A-Za-z0-9_]*$/),
     testFiles: patterns(testFiles, 'testFiles'),
+    suspectScan: suspectScan as boolean,
   }
   ensure(
     result.claims.length + result.projectChecks.length > 0,

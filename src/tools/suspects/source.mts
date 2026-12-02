@@ -24,7 +24,26 @@ const CHECK: Record<SuspectPattern, string> = {
     'Fail this read once. If its data never comes back and no error shows (check_read_recovery reports RECOVERY_NOT_OBSERVED), the failure is only logged.',
 }
 
+/** A suspect an ignore comment dismisses, and the comment. */
+export interface IgnoredSuspect extends Suspect {
+  ignore: {
+    /** The comment's line, from 1: the suspect's own line or the one above. */
+    line: number
+    /** What follows `recovery-probe-ignore:`, when anything does. */
+    reason?: string
+  }
+}
+
+/** What a scan found: suspects, and those an ignore comment dismisses. */
+export interface Findings {
+  suspects: Suspect[]
+  ignored: IgnoredSuspect[]
+}
+
 const IGNORE_COMMENT = /recovery-probe-ignore/
+/** The reason after `recovery-probe-ignore:`, up to the end of a block comment. */
+const reasonIn = (line: string) =>
+  /recovery-probe-ignore:\s*(.*?)\s*(?:\*\/.*)?$/.exec(line)?.[1] || undefined
 
 const loadTypeScript = async (): Promise<typeof TS> => {
   try {
@@ -43,11 +62,25 @@ const loadTypeScript = async (): Promise<typeof TS> => {
 
 /** Finds the two failure-handling patterns in the given source files. */
 export async function findSuspects(files: string[]): Promise<Suspect[]> {
+  return (await findSuspectsAndIgnored(files)).suspects
+}
+
+/** The two patterns in the given source files, and the suspects ignore comments dismiss. */
+export async function findSuspectsAndIgnored(
+  files: string[],
+): Promise<Findings> {
   const ts = await loadTypeScript()
-  const suspects: Suspect[] = []
-  for (const file of files)
-    suspects.push(...scanSource(ts, file, await readFile(file, 'utf8')))
-  return suspects
+  const found: Findings = { suspects: [], ignored: [] }
+  for (const file of files) {
+    const { suspects, ignored } = scanSourceFindings(
+      ts,
+      file,
+      await readFile(file, 'utf8'),
+    )
+    found.suspects.push(...suspects)
+    found.ignored.push(...ignored)
+  }
+  return found
 }
 
 const scriptKindOf = (ts: typeof TS, file: string): TS.ScriptKind => {
@@ -63,6 +96,15 @@ export function scanSource(
   file: string,
   text: string,
 ): Suspect[] {
+  return scanSourceFindings(ts, file, text).suspects
+}
+
+/** The suspects in one source file, and those an ignore comment dismisses. */
+export function scanSourceFindings(
+  ts: typeof TS,
+  file: string,
+  text: string,
+): Findings {
   const source = ts.createSourceFile(
     file,
     text,
@@ -71,22 +113,27 @@ export function scanSource(
     scriptKindOf(ts, file),
   )
   const tree = new SourceTree(ts, source)
-  const found: Suspect[] = []
+  const found: Findings = { suspects: [], ignored: [] }
   const report = reporter(file, text.split(/\r?\n/), source, found)
   const visit = (node: TS.Node) => {
     for (const rule of RULES) rule(tree, node, report)
     ts.forEachChild(node, visit)
   }
   visit(source)
-  return found.sort((a, b) => a.line - b.line)
+  found.suspects.sort((a, b) => a.line - b.line)
+  found.ignored.sort((a, b) => a.line - b.line)
+  return found
 }
 
-/** Adds a suspect to `found`, once per pattern and line, unless a comment dismisses it. */
+/**
+ * Adds a suspect to `found`, once per pattern and line: to its suspects, or to those ignored
+ * when a comment on the line or the one above dismisses it.
+ */
 function reporter(
   file: string,
   lines: string[],
   source: TS.SourceFile,
-  found: Suspect[],
+  found: Findings,
 ): Report {
   const seen = new Set<string>()
   return (pattern, node, why, read) => {
@@ -95,14 +142,11 @@ function reporter(
     )
     const key = `${pattern}:${line}`
     if (seen.has(key)) return
-    // A comment on the line or the one above dismisses a reviewed suspect.
-    if (
-      IGNORE_COMMENT.test(lines[line] ?? '') ||
-      IGNORE_COMMENT.test(lines[line - 1] ?? '')
-    )
-      return
     seen.add(key)
-    found.push({
+    const comment = [line, line - 1].find((n) =>
+      IGNORE_COMMENT.test(lines[n] ?? ''),
+    )
+    const suspect: Suspect = {
       pattern,
       file,
       line: line + 1,
@@ -115,6 +159,15 @@ function reporter(
           }
         : {}),
       check: CHECK[pattern],
+    }
+    if (comment === undefined) {
+      found.suspects.push(suspect)
+      return
+    }
+    const reason = reasonIn(lines[comment] ?? '')
+    found.ignored.push({
+      ...suspect,
+      ignore: { line: comment + 1, ...(reason ? { reason } : {}) },
     })
   }
 }

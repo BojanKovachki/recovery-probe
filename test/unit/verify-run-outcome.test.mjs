@@ -167,6 +167,40 @@ test('a run that waits for a person names each decision once, and says everythin
   )
 })
 
+test('a new ignore comment is approved by merging it, and a scan the policy turns off is named in a verified headline', () => {
+  const waitingScan = runOutcome(
+    [
+      claim(
+        'suspects/changed-lines',
+        waiting({ reason: 'IGNORE_COMMENT_ADDED' }),
+      ),
+    ],
+    {
+      ...context,
+      signals: [
+        {
+          code: 'IGNORE_COMMENT_ADDED',
+          paths: ['src/a.js:3', 'src/b.js:9'],
+          comments: [],
+        },
+      ],
+    },
+  )
+  assert.equal(
+    waitingScan.headline,
+    'Not done yet: waiting for a person to approve the ignore comments at `src/a.js:3`, `src/b.js:9` by merging them into the base. Everything else passed.',
+  )
+  const off = runOutcome([claim('project/unit-tests')], {
+    ...context,
+    files: [checked('src/items.js', 'behavior/items')],
+    scanOff: true,
+  })
+  assert.equal(
+    off.headline,
+    'Verified by claim `behavior/items`. The approved policy turns the suspect scan off.',
+  )
+})
+
 test('a changed policy or expectation needs approving once, by name', () => {
   const outcome = runOutcome(
     [

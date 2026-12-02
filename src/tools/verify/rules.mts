@@ -102,6 +102,7 @@ const PERSON_CODES = new Set([
   'TEST_CHANGED',
   'FAILING_ON_BOTH',
   'BASE_NOT_ON_REMOTE',
+  'IGNORE_COMMENT_ADDED',
 ])
 
 /** What a reason or gap code waits for; a gap is read by the code it starts with. */
@@ -112,8 +113,8 @@ export const waitingForCode = (code: string): WaitingFor =>
 
 /**
  * What an unverified claim waits for. A person only when its reason is a person's and the
- * approved criteria found nothing wrong on the candidate: they ran to the end, with complete
- * evidence, and passed or failed on the base too. A missing expectation runs nothing.
+ * approved criteria found nothing wrong on the candidate: they ran to the end, with no gap but a
+ * person's, and passed or failed on the base too. A missing expectation runs nothing.
  */
 export function claimWaitingFor(
   facts: ClaimFacts,
@@ -122,11 +123,18 @@ export function claimWaitingFor(
   if (decision.outcome === 'VERIFIED') return undefined
   if (waitingForCode(decision.reason) === 'evidence') return 'evidence'
   if (facts.expectation === 'missing') return 'person'
-  const approved = decideClaim({ ...facts, expectation: 'present' })
+  const unshown = facts.incomplete.filter(
+    (code) => waitingForCode(code) === 'evidence',
+  )
+  const approved = decideClaim({
+    ...facts,
+    expectation: 'present',
+    incomplete: unshown,
+  })
   const clean =
     facts.execution === 'completed' &&
     facts.attempts.every((attempt) => attempt.completed) &&
-    !facts.incomplete.length &&
+    !unshown.length &&
     (approved.outcome === 'VERIFIED' || approved.reason === 'FAILING_ON_BOTH')
   return clean ? 'person' : 'evidence'
 }

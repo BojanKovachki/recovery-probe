@@ -18,7 +18,8 @@ import {
   revisionsOf,
   snapshotCommit,
 } from './git.mjs'
-import { pendingSuspectClaim, suspectClaim } from './plan-claims.mjs'
+import { pendingSuspectClaim } from './plan-claims.mjs'
+import { policyScan } from './policy-scan.mjs'
 import {
   behaviorClaim,
   behaviorStatement,
@@ -154,37 +155,51 @@ async function policyClaims(context: DecideContext) {
   return { claims, coverage, tests, signals }
 }
 
+/** The scan of the lines changed since the base, unless the approved policy turns it off. */
+async function changedLineScan({ options, sides, policy }: DecideContext) {
+  if (policy?.suspectScan === false) return undefined
+  options.onEvent?.({ type: 'scanning', base: options.base })
+  return scanChangedLines(sides.base)
+}
+
 /** Decides the scan, every claim, then the run. Without a usable policy, only the scan runs. */
 async function decide(
   context: DecideContext,
   runGaps: string[],
 ): Promise<Verification> {
   const { options, sides, directory, log, policy, identity, budget } = context
-  options.onEvent?.({ type: 'scanning', base: options.base })
-  const scan = await scanChangedLines(sides.base)
+  const scan = await changedLineScan(context)
   if (policy)
     options.onEvent?.({
       type: 'planned',
       worstCaseMs: worstCaseOf(policy),
       budgetMs: budget.maxDurationMs,
     })
-  const { claims, coverage, tests, signals } = await policyClaims(context)
-  claims.push(suspectClaim(options.base, scan, SCAN))
+  const decided = await policyClaims(context)
+  const { claims, coverage, tests } = decided
+  const scanned = policyScan(options.base, scan, SCAN)
+  claims.push(scanned.claim)
+  const signals = [...(decided.signals ?? []), ...scanned.signals]
   const stoppedByBudget = claims.some(
     (claim) => claim.execution.status === 'budget-exhausted',
   )
-  const { headline, waitingFor, ...outcome } = runOutcome(claims, {
-    policyRecorded: Boolean(identity),
-    runGaps,
-    uncovered: coverage.uncovered,
-    changedTests: tests?.changed ?? [],
-    files: coverage.files,
-    signals: signals ?? [],
-  })
+  const { headline, waitingFor, ...outcome } = runOutcome(
+    // A scan the policy turns off is reported, and doesn't count.
+    scan ? claims : claims.filter((claim) => claim !== scanned.claim),
+    {
+      policyRecorded: Boolean(identity),
+      runGaps,
+      uncovered: coverage.uncovered,
+      changedTests: tests?.changed ?? [],
+      files: coverage.files,
+      signals,
+      scanOff: !scan,
+    },
+  )
   const fields = {
     ...outcome,
     checks: [],
-    suspects: scan.suspects,
+    suspects: scanned.suspects,
     directory,
   }
   return finishVerification(log, fields, {
@@ -193,7 +208,7 @@ async function decide(
     headline,
     waitingFor,
     coverage,
-    ...(signals ? { reviewSignals: signals } : {}),
+    ...(decided.signals || signals.length ? { reviewSignals: signals } : {}),
     environment: await environmentOf(sides, policy?.env ?? [], context.setups),
     baseResults: context.baseSession.results,
   })
