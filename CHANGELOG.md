@@ -4,8 +4,9 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
-## Unreleased
+## 1.2.0-preview.2 (2026-12-02)
 
+- Policy mode, `verify --policy`, can be installed for the first time, as an experimental feature: the [compatibility commitment](README.md#compatibility-in-1x) doesn't cover it yet. It judges a change by checks and claims committed on the base, run on both the base and the change. The [verifier pilot](evaluations/verifier-pilot/REPORT.md) compared it with plain instructions on two open-source projects, and its result was inconclusive. The entries below say what's in it.
 - A policy's project check can name the changed files it covers, with `covers`. For example, the lockfile that every check runs with, or the folders the unit tests exercise. Before, the only way to accept such a file was `ignore`, which says that no check needs to see it.
   - A check's inputs that name whole files or patterns now count as covered by it. A changed one is reported once, as the claim's `CHECK_INPUT_CHANGED`, instead of also as an uncovered file.
   - See [Project checks](docs/verify.md#project-checks).
