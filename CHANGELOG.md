@@ -4,8 +4,9 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
-## Unreleased
+## 1.2.0-preview.3 (2026-12-02)
 
+- Policy mode, still experimental, acts on three findings of the [verifier pilot](evaluations/verifier-pilot/REPORT.md): a result that isn't VERIFIED now says what it waits for, a VERIFIED says what it rests on, and ignore comments are criteria. The entries below say what changed.
 - Policy mode says what a result that isn't VERIFIED waits for. NOT_VERIFIED meant both "not shown to work" and "waiting for a person", and an agent couldn't tell which it got: in the [verifier pilot](evaluations/verifier-pilot/REPORT.md), 5 of the 14 changes an agent reported as not done were correct fixes stopped by design.
   - **`waitingFor`.** Every claim that isn't VERIFIED, and the run when it isn't, says `person` or `evidence`. A person resolves changed criteria, open questions, checks that already failed on the base, a base that isn't on its remote, files no claim covers and changed tests, but only when the checks that ran found nothing else wrong. Everything else waits for evidence: a failure, an incomplete or unstable run, a setup failure, an exhausted budget or a suspect, for example. See [Waiting for a person, or for evidence](docs/verify.md#waiting-for-a-person-or-for-evidence).
   - **`headline`.** One sentence for an agent to repeat leads `summary.md`, the command's output and `verify_change`'s result, and is in `summary.json`. For example: "Not done yet: waiting for a person to approve the edited test `test/a.test.mjs`. Everything else passed."
