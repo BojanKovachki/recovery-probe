@@ -73,7 +73,7 @@ A suspect is a lead from reading code, not a bug. Fail its read once:
 - **UNKNOWN_AS_EMPTY** is confirmed by content that disappears (`check_read_recovery`, `discover`) or by files removed from disk (`observe --files`).
 - **FAILURE_ONLY_LOGGED** is confirmed when the data never comes back and no error shows, which `check_read_recovery` reports as `RECOVERY_NOT_OBSERVED`.
 
-When a reviewed suspect is fine, for example an empty cache that is only a cache miss, mark the line. The comment works on the flagged line or the line above:
+When a reviewed suspect is fine, for example an empty cache that is only a cache miss, mark the line. The comment works on the flagged line or the line above. Write the reason after a colon: [policy-mode `verify`](verify.md#ignore-comments-and-the-scan) needs it, and counts a comment only once it's merged into the base:
 
 ```ts
 // recovery-probe-ignore: an empty cache is a cache miss

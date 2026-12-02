@@ -45,7 +45,7 @@ Verify reruns every check, compares its runs with the baseline as [`compare`](co
 - every check **improved**, or stayed **unchanged and clean**: a check that still finds a problem does not verify a fix for it;
 - every run after the change is **complete**, and the baseline has a report for the check: an interrupted run proves nothing;
 - the check is the one the baseline recorded: a changed command needs a new baseline;
-- **no changed line is a suspect**. Prove or dismiss each one, and mark a reviewed line with `// recovery-probe-ignore`. The scan needs TypeScript in the project; without it, the change cannot be verified.
+- **no changed line is a suspect**. Prove or dismiss each one, and mark a reviewed line with `// recovery-probe-ignore`. The scan needs TypeScript in the project; without it, the change cannot be verified. `reviewSignals` lists the ignore comments the change added, as `IGNORE_COMMENT_ADDED`. In [policy mode](#ignore-comments-and-the-scan), a comment needs a reason and counts only once it's on the base, and the policy can turn the scan off.
 
 Otherwise it is **NOT VERIFIED**, with one reason per problem. The exit code is 0 when verified, 1 when a check found a new defect, and 2 for anything else to resolve.
 
@@ -131,6 +131,7 @@ Each code waits for one of them:
 | `EXPECTATION_MISSING` | a person | a scenario has an open question, or no check |
 | `FAILING_ON_BOTH` | a person | the check already failed on the base. The claim stays FAILED, with exit 2 |
 | `BASE_NOT_ON_REMOTE` | a person | a person confirms the base, or pushes it |
+| `IGNORE_COMMENT_ADDED` | a person | the change added an ignore comment with a reason, which counts once merged into the base ([below](#ignore-comments-and-the-scan)) |
 | changed files no claim covers, changed or deleted tests | a person | they block the run; a person covers, ignores or approves them |
 | every other code | evidence | for example `NEW_FAILURE`, `NOT_COMPARABLE`, `UNSTABLE`, `TIMED_OUT`, `FAILED_TO_START`, `BUDGET_EXHAUSTED`, `CANCELLED`, `NOT_RUN`, a fault that didn't fire, `APP_REVISION_UNKNOWN`, `CHECK_MODIFIED_TRACKED_FILES`, `SUSPECTS_ON_CHANGED_LINES`, `POLICY_NOT_ON_BASE` and `POLICY_INVALID` |
 
@@ -157,7 +158,7 @@ A change that weakens a test can make a project check pass. So in policy mode th
 - **A changed or deleted test needs approval.** Every project check is then NOT_VERIFIED with `TEST_CHANGED`, because its command runs the candidate's tests, and the changed files are in `expectation.changedInputs`. The run is NOT_VERIFIED too, even without project checks, and its reasons list the files. A person approves the change by merging it into the base, as for any criterion. For example, merge the test edit first: the code change then verifies against it, and the check's comparison is `RESOLVED_FAILURE`.
 - **An added test only shows for review.** New tests can only strengthen verification, so they never block VERIFIED.
 - **Renames.** A renamed test is deleted at its old path and added at its new one.
-- **Review signals.** `reviewSignals` in `summary.json` lists `TEST_FILE_DELETED`, `TEST_FILE_CHANGED` and `TEST_FILE_ADDED`, each with its files, and `ONLY_EXISTING_TESTS` ([below](#only-the-existing-tests)). `summary.md` and the command's output show them.
+- **Review signals.** `reviewSignals` in `summary.json` lists `TEST_FILE_DELETED`, `TEST_FILE_CHANGED` and `TEST_FILE_ADDED`, each with its files, `ONLY_EXISTING_TESTS` ([below](#only-the-existing-tests)) and `IGNORE_COMMENT_ADDED` ([below](#ignore-comments-and-the-scan)). `summary.md` and the command's output show them.
 
 Only files that match `testFiles` count. Tests weakened from elsewhere, such as a runner configuration that skips them or a mock outside the test folders, go unnoticed unless a check names that file in `inputs`.
 
@@ -169,6 +170,21 @@ A project check proves only what the project's tests already check. When a chang
 - **Product files** are source files the [suspect scan](suspects.md) reads that aren't tests, by `testFiles`, or a check's inputs, which are criteria. A deleted file, a lockfile or a stylesheet doesn't count.
 - **Only without a new test.** A change that adds or edits a test gets no signal; its headline says "Verified by the project checks, with the tests the change adds."
 - **A signal, not a blocker.** The verdict stays VERIFIED, and the headline says what it rests on: "Verified by the project's existing tests only: nothing new checks `src/hooks.js`."
+
+### Ignore comments and the scan
+
+An ignore comment hides a suspect from the scan, so a change could add one and hide its own suspect. In policy mode, ignore comments are criteria too:
+
+```ts
+// recovery-probe-ignore: an empty cache is a cache miss
+const cache = (await readCache()) ?? {}
+```
+
+- **A reason is required.** A comment hides a suspect only with a reason after `recovery-probe-ignore:`. One without a reason hides nothing, and the scan claim's gaps say so, as `IGNORE_COMMENT_WITHOUT_REASON`.
+- **A new comment counts once it's on the base.** A comment is new when the change added or edited its line, or added the flagged line under it. It hides nothing yet: the suspect still shows, and the review signal `IGNORE_COMMENT_ADDED` lists its file, line and reason. When that's all that keeps the scan from verifying, the scan claim is NOT_VERIFIED with `IGNORE_COMMENT_ADDED`, waiting for a person to merge the comment. Comments already on the base keep working.
+- **Turning the scan off.** `"suspectScan": false` in the policy turns the scan off, for a project without TypeScript, say. It's read from the base's policy, like every criterion. The scan claim is then reported as NOT_VERIFIED with `TURNED_OFF_BY_POLICY`, without `waitingFor`, and it doesn't count: the run can still verify, and its headline says the scan is off. Without the field, a scan that can't run blocks VERIFIED as before, and its gap says how to turn it off.
+
+Plan mode keeps honoring every ignore comment, with or without a reason. It only lists the comments the change added, as `IGNORE_COMMENT_ADDED`.
 
 ### Each side's own app
 
@@ -262,7 +278,7 @@ In one process, such as the MCP server during an agent's session, a later verifi
 
 `recovery-probe verify --propose-checks` (or `proposeChecks` on `plan_verification`) reads the project's configuration and proposes `setup` and `projectChecks` with the evidence for each. It looks at `tsconfig.json`, ESLint configuration, `package.json` scripts that run a type checker, linter or test runner, test runner configuration, and lockfiles. It never runs anything. What it can't decide goes to a person: several test scripts, a script that chains commands, starts a server or sets variables, and lockfiles other than npm's. Copy what you approve into the policy; it counts once merged into the base.
 
-`npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through fifteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, a changed test under a policy without project checks, and a change only the project checks cover, with and without a new test. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads, including what each unverified case waits for.
+`npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through nineteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, a changed test under a policy without project checks, a change only the project checks cover, with and without a new test, an ignore comment that's new, on the base or without a reason, and a scan the policy turns off. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads, including what each unverified case waits for.
 
 A policy doesn't make a local run tamper-proof. Anyone with a shell can change the base locally or edit files the run reads. The stronger setup is verify in CI, with the base supplied by CI.
 
