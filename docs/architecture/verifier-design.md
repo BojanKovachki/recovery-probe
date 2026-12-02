@@ -293,6 +293,7 @@ Each claim:
 | `expectation` | `{ approvedVersion, candidateVersion?, source, approved }`. A version is `sha256:` over the canonical claim definition and the bytes of every input it reads. |
 | `outcome` | `VERIFIED`, `FAILED` or `NOT_VERIFIED`: what the evidence says about the claim. |
 | `reason` | One code for the outcome, such as `NEW_FAILURE` or `FAULT_NOT_TRIGGERED`. |
+| `waitingFor` | In policy mode, when the outcome isn't VERIFIED: `person` or `evidence` (below). |
 | `criteriaChange` | `POLICY_CHANGED`, `EXPECTATION_CHANGED`, `CHECK_INPUT_CHANGED` or `TEST_CHANGED` when the candidate changed the claim's criteria, whatever the outcome. Present only then. |
 | `execution` | `{ status, attempts[] }`. The status says what happened to the work: `completed`, `failed-to-start`, `timed-out`, `cancelled`, `budget-exhausted`, `skipped` or `unavailable`. Every attempt stays listed. |
 | `baseline` | The same claim's result on the base and its comparison (section 6), or `{ status: "not-applicable" }`. |
@@ -337,6 +338,10 @@ For the whole run:
   - **0** when every required claim is VERIFIED and nothing blocks the verdict.
   - **2** otherwise: verification incomplete, unstable or not comparable, or blocked by pre-existing failures, without an established new regression.
   - A timeout is never a regression by itself. A check that fails on both revisions stays failed. Without finer evidence, the report doesn't claim it's the same failure on both.
+- **What it waits for**, in policy mode. NOT_VERIFIED can mean a change that isn't shown to work, or a correct one that a person must decide on; the [pilot](../../evaluations/verifier-pilot/REPORT.md) found agents couldn't tell them apart. So every claim that isn't VERIFIED, and the run when it isn't, has `waitingFor`, and `headline` says it in one sentence:
+  - A claim waits for a `person` when its reason is `EXPECTATION_MISSING`, a criteria change, or `FAILING_ON_BOTH`, and the approved criteria found nothing wrong on the candidate: they ran to the end with complete evidence, and passed or failed on the base too. A missing expectation runs nothing. Every other claim waits for `evidence`.
+  - The run waits for a `person` when every claim that isn't VERIFIED does, and every run-level gap is `BASE_NOT_ON_REMOTE`. Uncovered files and changed tests are a person's. Otherwise it waits for `evidence`.
+  - Neither changes the verdict or the exit code. Plan mode has neither: nobody approves a plan.
 
 ### Examples
 

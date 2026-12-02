@@ -61,12 +61,14 @@ A run that ended before writing its report counts as incomplete. If it left a pa
 | --- | --- |
 | `schema` | `recovery-probe/verification@1`. |
 | `mode` | `plan`, or `policy` (below). |
+| `headline` | In policy mode: one sentence on where the change stands, for an agent to repeat ([below](#waiting-for-a-person-or-for-evidence)). |
+| `waitingFor` | In policy mode, when the run isn't VERIFIED: `person` or `evidence`. |
 | `run` | Its `id`, `status` (`completed`, `cancelled` or `failed`) and start and end times. |
 | `revisions` | The base `ref` and the commit it resolved to, and the candidate's `head`, `snapshotTree` and `uncommittedChanges`. The snapshot tree is what Git would commit for the working tree, ignored files left out. It's made with a temporary index, so your index and branch stay as they were. |
 | `verdictRules` | `recovery-probe/verdict-rules@1`: the rules that decided the claims. |
 | `claims` | One per check, plus `suspects/changed-lines` for the scan. |
 
-Each claim has an `id` such as `behavior/queue`, a `statement`, its `expectation`, an `outcome` (`VERIFIED`, `FAILED` or `NOT_VERIFIED`) with one `reason` code, in policy mode the candidate's `criteriaChange` if it made one, its `execution` status and every attempt, the `baseline` comparison, the report files it rests on with their hashes, and its `gaps`. In plan mode, the expectation's source is `plan`, which nobody approves, and the verdict and exit code are decided as they always were.
+Each claim has an `id` such as `behavior/queue`, a `statement`, its `expectation`, an `outcome` (`VERIFIED`, `FAILED` or `NOT_VERIFIED`) with one `reason` code, in policy mode what it waits for (`waitingFor`) when it isn't VERIFIED and the candidate's `criteriaChange` if it made one, its `execution` status and every attempt, the `baseline` comparison, the report files it rests on with their hashes, and its `gaps`. In plan mode, the expectation's source is `plan`, which nobody approves, and the verdict and exit code are decided as they always were.
 
 While verify runs, `verification.partial.json` is rewritten after every run, so a long verification can be followed. A verification that stops still writes `summary.json`, with `run.status: "cancelled"` and every claim without a result as `NOT_RUN`. A missing result never counts as a pass.
 
@@ -112,6 +114,35 @@ npx recovery-probe verify --policy recovery-probe.policy.json --base main
 - **Base provenance.** `baseProvenance` records the commit, whether CI supplied it, and whether it's on the remote branch of the same name. A local base that isn't adds the run gap `BASE_NOT_ON_REMOTE`, which blocks VERIFIED. Even a base on the remote branch proves neither branch protection nor review.
 
 Exit codes keep their meaning: 1 only for a claim that failed with `NEW_FAILURE`, even when others are incomplete or the candidate changed the criteria; 0 when every claim is verified and nothing blocks the run; 2 otherwise. A timeout is never a regression.
+
+### Waiting for a person, or for evidence
+
+A change that isn't VERIFIED may not work yet, or the checks may have found nothing wrong while a person still has to decide something. Every claim that isn't VERIFIED, and the run when it isn't, says which in `waitingFor`:
+
+- `person`: the checks that ran found nothing wrong, but a person decides first. Report the change as ready for review, with what needs approving.
+- `evidence`: the change isn't shown to work. Something failed, didn't run or didn't finish.
+
+Each code waits for one of them:
+
+| Code | Waits for | Because |
+| --- | --- | --- |
+| `TEST_CHANGED`, `POLICY_CHANGED`, `EXPECTATION_CHANGED`, `CHECK_INPUT_CHANGED` | a person | the candidate changed criteria, which count once merged into the base |
+| `EXPECTATION_MISSING` | a person | a scenario has an open question, or no check |
+| `FAILING_ON_BOTH` | a person | the check already failed on the base. The claim stays FAILED, with exit 2 |
+| `BASE_NOT_ON_REMOTE` | a person | a person confirms the base, or pushes it |
+| changed files no claim covers, changed or deleted tests | a person | they block the run; a person covers, ignores or approves them |
+| every other code | evidence | for example `NEW_FAILURE`, `NOT_COMPARABLE`, `UNSTABLE`, `TIMED_OUT`, `FAILED_TO_START`, `BUDGET_EXHAUSTED`, `CANCELLED`, `NOT_RUN`, a fault that didn't fire, `APP_REVISION_UNKNOWN`, `CHECK_MODIFIED_TRACKED_FILES`, `SUSPECTS_ON_CHANGED_LINES`, `POLICY_NOT_ON_BASE` and `POLICY_INVALID` |
+
+- **A claim waits for a person only when the checks that ran found nothing wrong.** Its reason is a person's, and the approved criteria ran to the end on the candidate, with complete evidence, and passed or failed on the base too. A changed test whose check fails, times out or stops early waits for evidence. A missing expectation runs nothing, so it waits for a person.
+- **The run waits for a person only when** every claim that isn't VERIFIED does and every run-level gap is a person's. A new failure, an incomplete claim or a policy that can't be read makes it wait for evidence, and so does a verification that stops before it finishes.
+
+`headline` says it in one sentence for an agent to repeat, and leads `summary.md`, the command's output and `verify_change`'s result:
+
+- "Verified: every claim passed, and nothing needs a person."
+- "Not done yet: waiting for a person to approve the edited test `test/a.test.mjs`. Everything else passed." It lists every decision, and up to three files for each.
+- "Not shown to work: `project/unit-tests` didn't fit in the budget." It names the first problem, a new failure before any other, and counts the rest.
+
+Plan mode has neither field: nobody approves a plan, so nothing there waits for a person.
 
 ### Tests are criteria
 
@@ -221,13 +252,13 @@ In one process, such as the MCP server during an agent's session, a later verifi
 
 `recovery-probe verify --propose-checks` (or `proposeChecks` on `plan_verification`) reads the project's configuration and proposes `setup` and `projectChecks` with the evidence for each. It looks at `tsconfig.json`, ESLint configuration, `package.json` scripts that run a type checker, linter or test runner, test runner configuration, and lockfiles. It never runs anything. What it can't decide goes to a person: several test scripts, a script that chains commands, starts a server or sets variables, and lockfiles other than npm's. Copy what you approve into the policy; it counts once merged into the base.
 
-`npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through thirteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, and a changed test under a policy without project checks. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads.
+`npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through thirteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, and a changed test under a policy without project checks. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads, including what each unverified case waits for.
 
 A policy doesn't make a local run tamper-proof. Anyone with a shell can change the base locally or edit files the run reads. The stronger setup is verify in CI, with the base supplied by CI.
 
 ## From an AI coding agent
 
-The [MCP server](mcp.md) offers the same steps as `verify_change`: `baseline: true` before the change, and no arguments before saying it is done. Its instructions tell the agent not to call a change done while the verdict is NOT_VERIFIED. Cancelling the call stops its checks the same way as Ctrl+C, and `status: true` returns the last result, or the record of a run still going or stopped, without running anything. `policy` and `base` select policy mode.
+The [MCP server](mcp.md) offers the same steps as `verify_change`: `baseline: true` before the change, and no arguments before saying it is done. Its instructions tell the agent not to call a change done while the verdict is NOT_VERIFIED. In policy mode, they tell it to repeat the headline, to report a change that waits for a person as ready for review with what needs approving, without undoing a legitimate edit to get VERIFIED, and to keep working on one that waits for evidence. Cancelling the call stops its checks the same way as Ctrl+C, and `status: true` returns the last result, or the record of a run still going or stopped, without running anything. `policy` and `base` select policy mode.
 
 ## What it does not cover
 
