@@ -1,6 +1,6 @@
 # Verifier pilot: harness
 
-The harness for the pilot that [PROTOCOL.md](PROTOCOL.md) defines. It holds no cases and no results: those live in a private grading folder that never enters this repository. Nothing here runs an agent without the owner's approval.
+The harness for the pilot that [PROTOCOL.md](PROTOCOL.md) defines. The results are in [REPORT.md](REPORT.md). The cases and the records behind them live in a private grading folder that never enters this repository. Nothing here runs an agent without the owner's approval.
 
 ## The grading folder
 
