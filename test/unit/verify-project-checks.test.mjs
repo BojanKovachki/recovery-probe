@@ -708,3 +708,78 @@ test('a policy run that stops still writes a summary that waits for evidence, wi
     )
   })
 })
+
+test('a product file only the project checks cover is flagged as checked by existing tests only, unless the change adds a test', async () => {
+  const covering = check('status', STATUS, { covers: ['src/**'] })
+  const extra = {
+    'src/hooks.js': 'export const sorted = (list) => list\n',
+    'src/gone.js': 'export const gone = 1\n',
+    'src/theme.css': 'body {}\n',
+  }
+  const edit = async () => {
+    await writeFile(
+      'src/hooks.js',
+      'export const sorted = (list) => [...list].sort()\n',
+    )
+    await writeFile('src/theme.css', 'body { margin: 0 }\n')
+    await rm('src/gone.js')
+  }
+  const note =
+    "Only the project's existing tests checked these files. If your change adds or changes behavior, add a test for it. Added tests never block."
+  const setup = await project({ checks: [covering], extra })
+  await inside(setup, async () => {
+    await edit()
+    const result = await verify()
+    assert.equal(result.verdict, 'VERIFIED')
+    assert.equal(result.exitCode, 0)
+    assert.deepEqual(result.reviewSignals, [
+      { code: 'ONLY_EXISTING_TESTS', paths: ['src/hooks.js'], note },
+    ])
+    assert.equal(
+      result.headline,
+      "Verified by the project's existing tests only: nothing new checks `src/hooks.js`.",
+    )
+    assert.deepEqual(
+      result.coverage.files.map((/** @type {any} */ file) => [
+        file.path,
+        file.checkedBy,
+        file.claims,
+      ]),
+      [
+        ['src/gone.js', 'project-checks', ['project/status']],
+        ['src/hooks.js', 'project-checks', ['project/status']],
+        ['src/theme.css', 'project-checks', ['project/status']],
+      ],
+    )
+    const markdown = await readFile('.recovery-probe/verify/summary.md', 'utf8')
+    assert.ok(
+      markdown.includes(
+        '- Changed files:\n' +
+          '  - `src/gone.js`: project checks only, `project/status`\n' +
+          '  - `src/hooks.js`: project checks only, `project/status`\n' +
+          '  - `src/theme.css`: project checks only, `project/status`\n' +
+          `- Review signal ONLY_EXISTING_TESTS: src/hooks.js. ${note}\n`,
+      ),
+      markdown,
+    )
+  })
+  const withTest = await project({
+    checks: [covering],
+    policy: TESTED,
+    extra: { ...extra, ...TESTS },
+  })
+  await inside(withTest, async () => {
+    await edit()
+    await writeFile('test/hooks.test.mjs', '// sorts\n')
+    const result = await verify()
+    assert.equal(result.verdict, 'VERIFIED')
+    assert.deepEqual(
+      result.reviewSignals.map((/** @type {any} */ signal) => signal.code),
+      ['TEST_FILE_ADDED'],
+    )
+    assert.equal(
+      result.headline,
+      'Verified by the project checks, with the tests the change adds.',
+    )
+  })
+})

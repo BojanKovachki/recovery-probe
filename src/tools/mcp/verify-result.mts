@@ -46,6 +46,7 @@ export async function lastVerification() {
       reasons,
       run,
       claims = [],
+      coverage,
       reviewSignals,
       runGaps,
       ...rest
@@ -56,6 +57,7 @@ export async function lastVerification() {
       ...(verdict ? { verdict, exitCode, reasons } : {}),
       run,
       claims: claimsOf(claims),
+      ...(coverage ? { coverage } : {}),
       ...(reviewSignals ? { reviewSignals } : {}),
       ...(runGaps ? { runGaps } : {}),
     }
