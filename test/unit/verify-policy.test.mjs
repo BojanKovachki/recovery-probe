@@ -317,6 +317,45 @@ test('changed files no claim covers block the run, and the base ignore rules lea
   })
 })
 
+test('a project check covers the files its covers patterns match and the inputs it names as whole files, but not a file it selects one value of', async () => {
+  const [check] = POLICY.projectChecks
+  const policy = {
+    ...POLICY,
+    projectChecks: [
+      {
+        ...check,
+        inputs: [...check.inputs, 'jest.config.js'],
+        covers: ['package-lock.json'],
+      },
+    ],
+  }
+  const setup = await project({
+    'recovery-probe.policy.json': JSON.stringify(policy),
+    'jest.config.js': 'export default {}\n',
+    'package-lock.json': '{"lockfileVersion": 3}\n',
+  })
+  await inside(setup, async () => {
+    await writeFile('jest.config.js', 'export default { bail: 1 }\n')
+    await writeFile('package-lock.json', '{"lockfileVersion": 3, "x": 1}\n')
+    const pkg = JSON.parse(FILES['package.json'])
+    await writeFile(
+      'package.json',
+      JSON.stringify({ ...pkg, version: '2.0.0' }),
+    )
+    await writeFile('src/theme.js', 'export const theme = {}\n')
+    const result = await verify(runner())
+    assert.deepEqual(result.coverage, {
+      uncovered: ['package.json', 'src/theme.js'],
+      ignored: [],
+    })
+    assert.deepEqual(
+      byId(result)['project/unit-tests'].expectation.changedInputs,
+      ['jest.config.js'],
+      'the changed input is reported on its claim instead',
+    )
+  })
+})
+
 test('the base must be on its remote branch, and the policy committed and valid there', async () => {
   const local = await project({}, { remote: false })
   await inside(local, async () => {

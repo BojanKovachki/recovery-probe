@@ -424,7 +424,7 @@ test("the command's output lists the review signals with the reasons", async () 
   })
 })
 
-test('inputs take files, one JSON value or patterns, and testFiles takes patterns', () => {
+test('inputs take files, one JSON value or patterns, and covers and testFiles take patterns', () => {
   /** @param {object} check @param {object} [rest] */
   const policy = (check, rest = {}) => ({
     schema: 'recovery-probe/policy@1',
@@ -442,6 +442,16 @@ test('inputs take files, one JSON value or patterns, and testFiles takes pattern
     () => validatePolicy(policy({ inputs: ['test/**#b'] })),
     /inputs must list/,
     'a pattern selects no JSON value',
+  )
+  assert.deepEqual(validatePolicy(policy({})).projectChecks[0].covers, [])
+  assert.deepEqual(
+    validatePolicy(policy({ covers: ['package-lock.json', 'src/**'] }))
+      .projectChecks[0].covers,
+    ['package-lock.json', 'src/**'],
+  )
+  assert.throws(
+    () => validatePolicy(policy({ covers: ['../package-lock.json'] })),
+    /covers must list relative file patterns/,
   )
   assert.deepEqual(validatePolicy(policy({})).testFiles, DEFAULT_TEST_FILES)
   assert.deepEqual(validatePolicy(policy({}, { testFiles: [] })).testFiles, [])
