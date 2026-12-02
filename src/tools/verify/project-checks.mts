@@ -13,7 +13,7 @@ import {
   projectStatement,
   type PolicyContext,
 } from './policy-claims.mjs'
-import { decideClaim, type ExecutionStatus } from './rules.mjs'
+import { decidePolicyClaim, type ExecutionStatus } from './rules.mjs'
 import { namesOrigin } from './setup-cache.mjs'
 import { stopIfAborted } from './side.mjs'
 import { policyEnv, setUpAgain, sideSetup, type Side } from './side-setup.mjs'
@@ -251,7 +251,7 @@ export async function projectClaim(
     kind: 'project-check',
     statement: projectStatement(check),
     expectation: criteria.expectation,
-    ...decideClaim({
+    ...decidePolicyClaim({
       expectation: change,
       // The command reads its inputs and tests from each side's checkout, so changed ones ran.
       approvedCriteriaRan: criteria.change === 'present',

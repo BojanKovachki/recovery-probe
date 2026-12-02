@@ -20,7 +20,7 @@ import {
 import { attemptOf, codeOf, evidenceFiles } from './plan-claims.mjs'
 import type { Policy, PolicyClaim, ProjectCheck } from './policy.mjs'
 import type { VerificationLog } from './record.mjs'
-import { decideClaim, type ClaimFacts } from './rules.mjs'
+import { decidePolicyClaim, type ClaimFacts } from './rules.mjs'
 import type { SideSetup } from './setup-cache.mjs'
 import type { VerifyEvent } from './side.mjs'
 import type { TestChanges } from './changed-files.mjs'
@@ -275,7 +275,7 @@ export async function behaviorClaim(
     kind: 'behavior',
     statement: behaviorStatement(claim, registries),
     expectation: criteria.expectation,
-    ...decideClaim({
+    ...decidePolicyClaim({
       ...facts,
       expectation: change,
       // Both sides run the base's registry entry with copies of the base's files.

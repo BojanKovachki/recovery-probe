@@ -32,12 +32,11 @@ import { projectClaim } from './project-checks.mjs'
 import { policyEnv } from './side-setup.mjs'
 import { validatePolicy, type Policy } from './policy.mjs'
 import { VerificationLog, type PendingClaim } from './record.mjs'
-import { decideRun } from './rules.mjs'
+import { runOutcome } from './run-outcome.mjs'
 import { folderOf } from './side.mjs'
 import { coverageOf, testChanges } from './changed-files.mjs'
 import {
   finishVerification,
-  reasonOf,
   scanChangedLines,
   summarizedEvenIfStopped,
   type Verification,
@@ -119,34 +118,6 @@ const pendingOf = (
   pendingSuspectClaim(base, SCAN),
 ]
 
-/** What blocks VERIFIED whatever the claims say: files no claim covers, and changed tests. */
-interface Blocking {
-  uncovered: string[]
-  changedTests: string[]
-}
-
-/** One reason per unverified claim, run-level gap, and what else blocks the run. */
-const reasonsOf = (
-  claims: Claim[],
-  runGaps: string[],
-  { uncovered, changedTests }: Blocking,
-) => [
-  ...claims
-    .filter((claim) => claim.outcome !== 'VERIFIED')
-    .map((claim) => `${claim.id}: ${reasonOf(claim)}`),
-  ...runGaps,
-  ...(uncovered.length
-    ? [
-        `${uncovered.length} changed file(s) no claim covers: ${uncovered.join(', ')}`,
-      ]
-    : []),
-  ...(changedTests.length
-    ? [
-        `${changedTests.length} test file(s) changed or deleted, which a person must approve on the base: ${changedTests.join(', ')}`,
-      ]
-    : []),
-]
-
 type DecideContext = Omit<PolicyContext, 'policy' | 'identity' | 'tests'> &
   Partial<Pick<PolicyContext, 'policy' | 'identity'>>
 
@@ -196,20 +167,14 @@ async function decide(
   const stoppedByBudget = claims.some(
     (claim) => claim.execution.status === 'budget-exhausted',
   )
-  const blocking = {
-    uncovered: coverage.uncovered,
-    changedTests: tests?.changed ?? [],
-  }
-  const { verdict, exitCode } = decideRun({
-    claims,
+  const { headline, waitingFor, ...outcome } = runOutcome(claims, {
     policyRecorded: Boolean(identity),
     runGaps,
-    ...blocking,
+    uncovered: coverage.uncovered,
+    changedTests: tests?.changed ?? [],
   })
   const fields = {
-    verdict,
-    exitCode,
-    reasons: reasonsOf(claims, runGaps, blocking),
+    ...outcome,
     checks: [],
     suspects: scan.suspects,
     directory,
@@ -217,6 +182,8 @@ async function decide(
   return finishVerification(log, fields, {
     status: stoppedByBudget ? 'budget-exhausted' : 'completed',
     claims,
+    headline,
+    waitingFor,
     coverage,
     ...(tests ? { reviewSignals: tests.signals } : {}),
     environment: await environmentOf(sides, policy?.env ?? [], context.setups),

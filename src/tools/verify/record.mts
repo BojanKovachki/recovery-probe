@@ -23,6 +23,8 @@ export type PendingClaim = Pick<
 export interface RunEnd {
   status: RunRecord['status']
   claims: Claim[]
+  headline?: VerificationRecord['headline']
+  waitingFor?: VerificationRecord['waitingFor']
   coverage?: VerificationRecord['coverage']
   reviewSignals?: VerificationRecord['reviewSignals']
   environment?: VerificationRecord['environment']
@@ -112,6 +114,9 @@ export class VerificationLog {
           ...claim,
           outcome: 'NOT_VERIFIED',
           reason: 'NOT_RUN',
+          ...(this.mode === 'policy'
+            ? { waitingFor: 'evidence' as const }
+            : {}),
           execution: { status: 'skipped', attempts: this.attemptsOf(claim.id) },
           baseline: { status: 'not-run' },
           evidence: [],
@@ -126,6 +131,8 @@ export class VerificationLog {
     {
       status,
       claims,
+      headline,
+      waitingFor,
       coverage,
       reviewSignals,
       environment,
@@ -134,6 +141,8 @@ export class VerificationLog {
   ): Promise<VerificationRecord> {
     const record: VerificationRecord = {
       ...this.#record,
+      ...(headline ? { headline } : {}),
+      ...(waitingFor ? { waitingFor } : {}),
       ...(coverage ? { coverage } : {}),
       ...(reviewSignals ? { reviewSignals } : {}),
       ...(environment ? { environment } : {}),

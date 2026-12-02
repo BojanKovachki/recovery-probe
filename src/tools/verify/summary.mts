@@ -56,11 +56,12 @@ export const signalText = ({ code, paths }: ReviewSignal) =>
 /** The pull request block: a plan's checks, or a policy's claims and review signals. */
 function markdownOf(
   result: Omit<VerificationFields, 'markdown'>,
-  { claims, reviewSignals = [] }: Partial<RunEnd> = {},
+  { claims, reviewSignals = [], headline }: Partial<RunEnd> = {},
 ): string {
   const lines = [
     `**Recovery Probe verify: ${result.verdict === 'VERIFIED' ? 'verified' : 'not verified'}**`,
     '',
+    ...(headline ? [headline, ''] : []),
     ...(claims
       ? claims
           .filter((claim) => claim.kind !== 'suspect-scan')
@@ -115,7 +116,16 @@ export async function summarizedEvenIfStopped<T>(
       directory: log.directory,
     }
     const status = signal?.aborted ? 'cancelled' : 'failed'
-    await finishVerification(log, fields, { status, claims: log.claims() })
+    await finishVerification(log, fields, {
+      status,
+      claims: log.claims(),
+      ...(log.mode === 'policy'
+        ? {
+            waitingFor: 'evidence' as const,
+            headline: `Not shown to work: the verification ${status === 'cancelled' ? 'was stopped' : 'failed'} before it finished (${fields.reasons[0]}).`,
+          }
+        : {}),
+    })
     throw error
   }
 }
