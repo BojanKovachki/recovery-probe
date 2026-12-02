@@ -330,7 +330,7 @@ For the whole run:
 - **Coverage is strict in policy mode** (decision 3).
   - A changed file outside the ignore rules that no claim covers blocks the overall VERIFIED. Each uncovered file is listed. Covered claims are still reported VERIFIED on their own.
   - The ignore rules come from the base's policy, like every other criterion. A candidate that edits them gets `POLICY_CHANGED`, and coverage is still computed with the base's rules, so the edit can't remove an obligation.
-  - A file mapped to a claim is a coverage declaration, not proof that every changed behavior was exercised.
+  - A file mapped to a claim is a coverage declaration, not proof that every changed behavior was exercised. A behavior claim covers its scenarios' `paths`. A project check covers its `covers` patterns and the inputs it names as whole files or patterns, whose changes its claim already reports.
 - **Missing claims.** A required claim with no result, because the run stopped, crashed or ran out of budget, is written as `NOT_VERIFIED` with `NOT_RUN`. A missing result never counts as a pass.
 - **Exit codes**, in order of precedence (decision 6):
   - **1** when at least one new failure or regression is established, even if other checks are incomplete or the candidate changed the criteria. That's a claim `FAILED` with `NEW_FAILURE`, or a new suspected defect.

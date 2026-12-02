@@ -6,6 +6,9 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
 
 ## Unreleased
 
+- A policy's project check can name the changed files it covers, with `covers`. For example, the lockfile that every check runs with, or the folders the unit tests exercise. Before, the only way to accept such a file was `ignore`, which says that no check needs to see it.
+  - A check's inputs that name whole files or patterns now count as covered by it. A changed one is reported once, as the claim's `CHECK_INPUT_CHANGED`, instead of also as an uncovered file.
+  - See [Project checks](docs/verify.md#project-checks).
 - In one process, such as an agent's MCP session, a later policy-mode verification reuses a claim's base result while the base commit, the approved policy, the run folder and what commands run with are unchanged. Before, every verification ran the base again.
   - **Only while the candidate passes.** A candidate that fails, or doesn't complete, gets a fresh base run before the claim is classified, so `NEW_FAILURE` and `FAILING_ON_BOTH` always compare with a base sampled under the same conditions. A base that starts failing between verifications is caught.
   - **Project checks and launched apps.** A behavior claim whose app the policy launches reuses its base side without launching the base's app.

@@ -62,7 +62,23 @@ export async function testChanges(
   }
 }
 
-/** Changed files the base's ignore rules leave out, and those no claim's scenarios cover. */
+/**
+ * What each project check covers: its `covers` patterns, and the inputs that name whole files or
+ * patterns, whose changes its claim already reports. `file#a.b` names one value, not the file.
+ */
+const projectCoverage = (policy: Policy) =>
+  policy.projectChecks.map((check) => ({
+    name: `project/${check.id}`,
+    paths: [
+      ...check.covers,
+      ...check.inputs.filter((input) => !input.includes('#')),
+    ],
+  }))
+
+/**
+ * Changed files the base's ignore rules leave out, and those no claim covers: a behavior claim
+ * by its scenarios' paths, a project check as `projectCoverage` says.
+ */
 export function coverageOf(
   policy: Policy,
   registries: Registries,
@@ -73,7 +89,7 @@ export function coverageOf(
     rules.some((rule) => rule.test(change.path)),
   )
   const rest = changes.filter((change) => !ignored.includes(change))
-  const entries = policy.claims
+  const scenarios = policy.claims
     .flatMap((claim) => [claim.failurePath, claim.normalPath])
     .map((name) => {
       const paths = registries.base.get(name)?.paths
@@ -85,6 +101,7 @@ export function coverageOf(
         ),
       }
     })
+  const entries = [...scenarios, ...projectCoverage(policy)]
   const covered = new Set(selections(rest, entries).map((found) => found.file))
   return {
     uncovered: rest

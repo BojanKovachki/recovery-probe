@@ -108,7 +108,7 @@ npx recovery-probe verify --policy recovery-probe.policy.json --base main
   | `CHECK_INPUT_CHANGED` | the approved command, reading the candidate's changed input | NOT_VERIFIED, exit 2: the candidate's own criteria may have caused it |
   | `TEST_CHANGED` | the approved command, running the candidate's changed tests | NOT_VERIFIED, exit 2, for the same reason |
 - **Hashes use committed bytes**, as Git would store them, so line-ending conversion never makes a file look changed.
-- **Coverage is strict.** A changed file that no claim's scenario `paths` cover, and that the base's `ignore` rules don't leave out, blocks VERIFIED and is listed in `coverage.uncovered`. A candidate's own ignore rules are never used.
+- **Coverage is strict.** A changed file that no claim covers, and that the base's `ignore` rules don't leave out, blocks VERIFIED and is listed in `coverage.uncovered`. A behavior claim covers its scenarios' `paths`, and a project check its `covers` and its inputs ([below](#project-checks)). A candidate's own rules are never used.
 - **Base provenance.** `baseProvenance` records the commit, whether CI supplied it, and whether it's on the remote branch of the same name. A local base that isn't adds the run gap `BASE_NOT_ON_REMOTE`, which blocks VERIFIED. Even a base on the remote branch proves neither branch protection nor review.
 
 Exit codes keep their meaning: 1 only for a claim that failed with `NEW_FAILURE`, even when others are incomplete or the candidate changed the criteria; 0 when every claim is verified and nothing blocks the run; 2 otherwise. A timeout is never a regression.
@@ -173,6 +173,7 @@ A claim without `app` runs `runs` times per path, on the candidate only, against
     "id": "unit-tests",
     "command": ["node", "--test", "test/unit"],
     "inputs": ["package.json#scripts.test"],
+    "covers": ["package-lock.json"],
     "timeoutMs": 600000,
     "attempts": 1
   }
@@ -190,6 +191,9 @@ A claim without `app` runs `runs` times per path, on the candidate only, against
   - **Fallback.** A project check that fails with a reused install and names the folder that install was made in, such as an absolute path baked into a package, runs again after a fresh install. Both runs are kept, the claim gets `SETUP_REUSE_RETRIED`, and that install isn't reused again. An app that fails to launch isn't retried this way; leaving the cache out rules it out.
   - **Kept.** The folder keeps the three most recently used installs, and only the stored files they use.
 - **Inputs.** `inputs` names what a command reads besides the tests: a file, `file#a.b` for one JSON value, or a pattern such as `config/**`. A pattern counts as changed when a file it matches is added, edited or removed.
+- **Coverage.** `covers` lists, as patterns, changed files the check covers, so they need no other claim: for example the lockfile every check runs with after setup, or source folders the tests exercise. Like a scenario's `paths`, it's a declaration, not proof that the check exercises them. Unlike `ignore`, it says which check covers them.
+  - The inputs a check names as whole files or patterns count as covered too, because a change to one is already reported on its claim as `CHECK_INPUT_CHANGED`.
+  - `file#a.b` names one value, not the file, so the rest of `package.json` still needs a claim, `covers` or `ignore`.
 - **Commands.** Each command is an argument array run without a shell, with an allowlisted environment plus the variables `env` names. `env` passes names, never values, and the report lists the names. Each attempt has its own `timeoutMs` and counts against the budget. On Windows, run npm through Node and its CLI file, as for [repair](repair.md#windows-commands).
 - **Full logs.** Each attempt's output is kept whole in `policy/<side>/project/<id>/attempt-N.log`, with its hash in the claim's evidence.
 - **Contamination.** A command that changes tracked files gets `CHECK_MODIFIED_TRACKED_FILES`, and the files are put back before the next command.

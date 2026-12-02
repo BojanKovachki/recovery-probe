@@ -44,6 +44,8 @@ export interface ProjectCheck {
    * changes need approval.
    */
   inputs: string[]
+  /** Changed files the check covers, as patterns, so they need no other claim. */
+  covers: string[]
   timeoutMs: number
   attempts: number
 }
@@ -149,7 +151,14 @@ const listOf = <T,>(
 }
 
 function projectCheck(item: Record<string, unknown>, at: string): ProjectCheck {
-  const { id, command, inputs = [], timeoutMs, attempts = 1 } = item
+  const {
+    id,
+    command,
+    inputs = [],
+    covers = [],
+    timeoutMs,
+    attempts = 1,
+  } = item
   ensure(typeof id === 'string' && NAME.test(id), `${at}.id must match ${NAME}`)
   ensure(
     Array.isArray(inputs) && inputs.every(isInput),
@@ -164,6 +173,7 @@ function projectCheck(item: Record<string, unknown>, at: string): ProjectCheck {
     id,
     command: commands([command], `${at}.command`)[0],
     inputs: inputs as string[],
+    covers: patterns(covers, `${at}.covers`),
     timeoutMs: timeoutMs as number,
     attempts: attempts as number,
   }
