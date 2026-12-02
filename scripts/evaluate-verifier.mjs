@@ -8,8 +8,9 @@ const results = await evaluateVerifier(args.length ? args : undefined)
 for (const { id, actual, checks, passed } of results) {
   console.log(`${passed ? 'PASS' : 'FAIL'}  ${id}`)
   console.log(
-    `      verdict: ${actual.verdict}, exit ${actual.exitCode}; claim: ${actual.claim}; base comparison: ${actual.baseline ?? '—'}; run: ${actual.runStatus}; both sides ran: ${actual.bothSides}`,
+    `      verdict: ${actual.verdict}, exit ${actual.exitCode}, waiting for: ${actual.waitingFor ?? '—'}; claim: ${actual.claim}; base comparison: ${actual.baseline ?? '—'}; run: ${actual.runStatus}; both sides ran: ${actual.bothSides}`,
   )
+  console.log(`      headline: ${actual.headline}`)
   const failed = Object.entries(checks).filter(([, ok]) => !ok)
   if (failed.length) {
     console.log(
