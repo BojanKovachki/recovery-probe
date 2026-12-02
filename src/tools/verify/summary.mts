@@ -4,7 +4,12 @@ import type { Suspect } from '../suspects/source.mjs'
 import { scanForSuspects } from '../suspects/scan.mjs'
 import type { CheckVerification } from './check.mjs'
 import type { RunEnd, VerificationLog } from './record.mjs'
-import type { Claim, ReviewSignal, VerificationRecord } from './types.mjs'
+import type {
+  Claim,
+  FileCoverage,
+  ReviewSignal,
+  VerificationRecord,
+} from './types.mjs'
 
 /** The fields verify has always reported; claims and the rest of the record come after them. */
 export interface VerificationFields {
@@ -49,14 +54,40 @@ export const reasonOf = (claim: Claim) =>
     ? `${claim.reason}, and ${claim.criteriaChange} needs approval on the base`
     : claim.reason
 
-/** A review signal on one line: its code and its files. */
-export const signalText = ({ code, paths }: ReviewSignal) =>
-  `${code}: ${paths.join(', ')}`
+/** A review signal on one line: its code, its files, and its note. */
+export const signalText = ({ code, paths, note }: ReviewSignal) =>
+  `${code}: ${paths.join(', ')}${note ? `. ${note}` : ''}`
 
-/** The pull request block: a plan's checks, or a policy's claims and review signals. */
+const CHECKED_BY: Record<FileCoverage['checkedBy'], string> = {
+  behavior: '',
+  'project-checks': 'project checks only, ',
+  ignore: 'left out by ignore',
+  uncovered: 'no claim covers it',
+}
+
+/** How many changed files the pull request block lists; summary.json has them all. */
+const FILES_LISTED = 20
+
+/** Each changed file and what checked it, on its own line under the claims. */
+function fileLines(files: FileCoverage[] = []) {
+  if (!files.length) return []
+  const more = files.length - FILES_LISTED
+  return [
+    '- Changed files:',
+    ...files
+      .slice(0, FILES_LISTED)
+      .map(
+        ({ path, checkedBy, claims = [] }) =>
+          `  - \`${path}\`: ${CHECKED_BY[checkedBy]}${claims.map((claim) => `\`${claim}\``).join(', ')}`,
+      ),
+    ...(more > 0 ? [`  - and ${more} more, in summary.json`] : []),
+  ]
+}
+
+/** The pull request block: a plan's checks, or a policy's claims, changed files and review signals. */
 function markdownOf(
   result: Omit<VerificationFields, 'markdown'>,
-  { claims, reviewSignals = [], headline }: Partial<RunEnd> = {},
+  { claims, reviewSignals = [], headline, coverage }: Partial<RunEnd> = {},
 ): string {
   const lines = [
     `**Recovery Probe verify: ${result.verdict === 'VERIFIED' ? 'verified' : 'not verified'}**`,
@@ -73,6 +104,7 @@ function markdownOf(
           (check) =>
             `- \`${check.name}\`: ${check.verified ? check.comparison!.summary : check.reason}`,
         )),
+    ...fileLines(coverage?.files),
     ...reviewSignals.map((signal) => `- Review signal ${signalText(signal)}`),
     result.suspects.length
       ? `- Suspects on changed lines: ${result.suspects.map((s) => `\`${s.file}:${s.line}\` ${s.pattern}`).join(', ')}`

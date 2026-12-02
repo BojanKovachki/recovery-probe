@@ -34,7 +34,7 @@ import { validatePolicy, type Policy } from './policy.mjs'
 import { VerificationLog, type PendingClaim } from './record.mjs'
 import { runOutcome } from './run-outcome.mjs'
 import { folderOf } from './side.mjs'
-import { coverageOf, testChanges } from './changed-files.mjs'
+import { coverageOf, onlyExistingTests, testChanges } from './changed-files.mjs'
 import {
   finishVerification,
   scanChangedLines,
@@ -122,16 +122,17 @@ type DecideContext = Omit<PolicyContext, 'policy' | 'identity' | 'tests'> &
   Partial<Pick<PolicyContext, 'policy' | 'identity'>>
 
 /**
- * The policy's claims in order, each recorded once decided, the change's coverage and what it
- * did to tests. None without a usable policy.
+ * The policy's claims in order, each recorded once decided, the change's coverage, what it did
+ * to tests and the review signals. None without a usable policy.
  */
 async function policyClaims(context: DecideContext) {
   const { sides, policy, identity, registries } = context
   if (!policy || !identity)
     return {
       claims: [] as Claim[],
-      coverage: { uncovered: [], ignored: [] },
+      coverage: { uncovered: [], ignored: [], files: [] },
       tests: undefined,
+      signals: undefined,
     }
   const { changes } = await changesSince(sides.base, { cwd: sides.root })
   const tests = await testChanges(sides, changes, policy.testFiles)
@@ -145,7 +146,12 @@ async function policyClaims(context: DecideContext) {
     claims.push(claim)
     await context.log.decided(claim)
   }
-  return { claims, coverage: coverageOf(policy, registries, changes), tests }
+  const coverage = coverageOf(policy, registries, changes)
+  const signals = [
+    ...tests.signals,
+    ...onlyExistingTests(coverage.files, changes, tests, policy),
+  ]
+  return { claims, coverage, tests, signals }
 }
 
 /** Decides the scan, every claim, then the run. Without a usable policy, only the scan runs. */
@@ -162,7 +168,7 @@ async function decide(
       worstCaseMs: worstCaseOf(policy),
       budgetMs: budget.maxDurationMs,
     })
-  const { claims, coverage, tests } = await policyClaims(context)
+  const { claims, coverage, tests, signals } = await policyClaims(context)
   claims.push(suspectClaim(options.base, scan, SCAN))
   const stoppedByBudget = claims.some(
     (claim) => claim.execution.status === 'budget-exhausted',
@@ -172,6 +178,8 @@ async function decide(
     runGaps,
     uncovered: coverage.uncovered,
     changedTests: tests?.changed ?? [],
+    files: coverage.files,
+    signals: signals ?? [],
   })
   const fields = {
     ...outcome,
@@ -185,7 +193,7 @@ async function decide(
     headline,
     waitingFor,
     coverage,
-    ...(tests ? { reviewSignals: tests.signals } : {}),
+    ...(signals ? { reviewSignals: signals } : {}),
     environment: await environmentOf(sides, policy?.env ?? [], context.setups),
     baseResults: context.baseSession.results,
   })

@@ -135,6 +135,7 @@ const resultOf = (result: Verification) => ({
     ...(comparison ? { comparison: comparison.verdict } : {}),
   })),
   claims: claimsOf(result.claims),
+  ...(result.coverage ? { coverage: result.coverage } : {}),
   ...(result.reviewSignals ? { reviewSignals: result.reviewSignals } : {}),
   suspects: result.suspects.slice(0, MAX_SUSPECTS),
   markdown: result.markdown,

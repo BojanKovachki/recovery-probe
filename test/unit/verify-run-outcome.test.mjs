@@ -36,24 +36,83 @@ const waiting = (fields) =>
     ...fields,
   })
 
+/** @type {Parameters<typeof runOutcome>[1]} */
 const context = {
   policyRecorded: true,
   runGaps: [],
   uncovered: [],
   changedTests: [],
+  files: [],
+  signals: [],
 }
 
-test('a verified run says so, and waits for nothing', () => {
-  const outcome = runOutcome(
-    [claim('project/unit-tests'), claim('suspects/changed-lines')],
-    context,
-  )
-  assert.equal(outcome.verdict, 'VERIFIED')
-  assert.equal(outcome.waitingFor, undefined)
-  assert.equal(
-    outcome.headline,
-    'Verified: every claim passed, and nothing needs a person.',
-  )
+/** @type {(path: string, ...claims: string[]) => import('../../dist/tools/verify/types.mjs').FileCoverage} */
+const checked = (path, ...claims) => ({
+  path,
+  checkedBy: claims.some((c) => c.startsWith('behavior/'))
+    ? 'behavior'
+    : 'project-checks',
+  claims,
+})
+
+const existingOnly = (/** @type {string[]} */ ...paths) =>
+  /** @type {const} */ ({ code: 'ONLY_EXISTING_TESTS', paths })
+
+test('a verified run waits for nothing, and its headline says what it rests on', () => {
+  /** @type {[Partial<typeof context>, string][]} */
+  const cases = [
+    [{}, 'Verified: nothing changed since the base.'],
+    [
+      { files: [{ path: 'docs/a.md', checkedBy: 'ignore' }] },
+      'Verified: the policy ignores every changed file.',
+    ],
+    [
+      {
+        files: [
+          checked('src/items.js', 'behavior/items', 'project/unit-tests'),
+          checked('src/rows.js', 'behavior/rows'),
+        ],
+      },
+      'Verified by claims `behavior/items`, `behavior/rows`.',
+    ],
+    [
+      {
+        files: [
+          checked('src/hooks.js', 'project/unit-tests'),
+          checked('src/items.js', 'behavior/items'),
+        ],
+        signals: [existingOnly('src/hooks.js')],
+      },
+      "Verified by claim `behavior/items`, and `src/hooks.js` by the project's existing tests only.",
+    ],
+    [
+      {
+        files: [checked('src/hooks.js', 'project/unit-tests')],
+        signals: [existingOnly('src/hooks.js')],
+      },
+      "Verified by the project's existing tests only: nothing new checks `src/hooks.js`.",
+    ],
+    [
+      {
+        files: [checked('src/hooks.js', 'project/unit-tests')],
+        signals: [{ code: 'TEST_FILE_ADDED', paths: ['test/hooks.test.mjs'] }],
+      },
+      'Verified by the project checks, with the tests the change adds.',
+    ],
+    [
+      { files: [checked('package-lock.json', 'project/unit-tests')] },
+      'Verified by the project checks.',
+    ],
+  ]
+  for (const [fields, headline] of cases) {
+    const outcome = runOutcome(
+      [claim('project/unit-tests'), claim('suspects/changed-lines')],
+      { ...context, ...fields },
+    )
+    assert.equal(outcome.verdict, 'VERIFIED', headline)
+    assert.equal(outcome.waitingFor, undefined, headline)
+    assert.equal(outcome.headline, headline)
+  }
 })
 
 test('a run that waits for a person names each decision once, and says everything else passed', () => {

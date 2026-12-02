@@ -175,7 +175,17 @@ test('a policy claim is judged by the base and runs its approved files, but need
     })
     assert.deepEqual(result.runGaps, [])
     assert.equal(result.revisions.candidate.uncommittedChanges, true)
-    assert.deepEqual(result.coverage, { uncovered: [], ignored: [] })
+    assert.deepEqual(result.coverage, {
+      uncovered: [],
+      ignored: [],
+      files: [
+        {
+          path: 'src/items.js',
+          checkedBy: 'behavior',
+          claims: ['behavior/items-keep-content'],
+        },
+      ],
+    })
     const claims = byId(result)
     assert.deepEqual(
       Object.values(claims).map(
@@ -309,6 +319,10 @@ test('changed files no claim covers block the run, and the base ignore rules lea
     assert.deepEqual(result.coverage, {
       uncovered: ['src/theme.js'],
       ignored: ['docs/notes.md'],
+      files: [
+        { path: 'docs/notes.md', checkedBy: 'ignore' },
+        { path: 'src/theme.js', checkedBy: 'uncovered' },
+      ],
     })
     assert.match(
       result.reasons.at(-1),
@@ -347,7 +361,26 @@ test('a project check covers the files its covers patterns match and the inputs 
     assert.deepEqual(result.coverage, {
       uncovered: ['package.json', 'src/theme.js'],
       ignored: [],
+      files: [
+        {
+          path: 'jest.config.js',
+          checkedBy: 'project-checks',
+          claims: ['project/unit-tests'],
+        },
+        {
+          path: 'package-lock.json',
+          checkedBy: 'project-checks',
+          claims: ['project/unit-tests'],
+        },
+        { path: 'package.json', checkedBy: 'uncovered' },
+        { path: 'src/theme.js', checkedBy: 'uncovered' },
+      ],
     })
+    assert.deepEqual(
+      result.reviewSignals,
+      [],
+      "a check input and a lockfile aren't product files",
+    )
     assert.deepEqual(
       byId(result)['project/unit-tests'].expectation.changedInputs,
       ['jest.config.js'],

@@ -107,8 +107,26 @@ export interface RunRecord {
 }
 
 export interface ReviewSignal {
-  code: 'TEST_FILE_DELETED' | 'TEST_FILE_CHANGED' | 'TEST_FILE_ADDED'
+  code:
+    | 'TEST_FILE_DELETED'
+    | 'TEST_FILE_CHANGED'
+    | 'TEST_FILE_ADDED'
+    | 'ONLY_EXISTING_TESTS'
   paths: string[]
+  /** What the signal asks of the reader, when its code doesn't say it all. */
+  note?: string
+}
+
+/** What checked a changed file in policy mode. */
+export interface FileCoverage {
+  path: string
+  /**
+   * A behavior claim; only project checks, through `covers` or `inputs`; nothing, because the
+   * base's ignore rules leave it out; or nothing at all.
+   */
+  checkedBy: 'behavior' | 'project-checks' | 'ignore' | 'uncovered'
+  /** The claims that cover it. */
+  claims?: string[]
 }
 
 /** What verify adds to its older fields, in summary.json and verification.partial.json. */
@@ -125,8 +143,16 @@ export interface VerificationRecord {
   claims: Claim[]
   baseProvenance?: BaseProvenance
   policy?: PolicyIdentity
-  coverage?: { uncovered: string[]; ignored: string[] }
-  /** Changes for a person to review: the test files the candidate deleted, changed or added. */
+  coverage?: {
+    uncovered: string[]
+    ignored: string[]
+    /** Every changed file, and what checked it. */
+    files?: FileCoverage[]
+  }
+  /**
+   * Changes for a person to review: the test files the candidate deleted, changed or added, and
+   * the product files only the project's existing tests checked.
+   */
   reviewSignals?: ReviewSignal[]
   /**
    * What commands ran with: Node, the platform, the variable names passed, each side's

@@ -6,7 +6,7 @@ import {
   type WaitingFor,
 } from './rules.mjs'
 import { reasonOf } from './summary.mjs'
-import type { Claim } from './types.mjs'
+import type { Claim, FileCoverage, ReviewSignal } from './types.mjs'
 
 /** What blocks VERIFIED whatever the claims say: files no claim covers, and changed tests. */
 export interface Blocking {
@@ -18,6 +18,9 @@ interface RunContext extends Blocking {
   policyRecorded: boolean
   /** Gaps that concern the whole run, such as BASE_NOT_ON_REMOTE. */
   runGaps: string[]
+  /** Every changed file, and what checked it. */
+  files: FileCoverage[]
+  signals: ReviewSignal[]
 }
 
 /** One reason per unverified claim, run-level gap, and what else blocks the run. */
@@ -142,14 +145,39 @@ function problems(claims: Claim[], { runGaps }: RunContext): string[] {
   ]
 }
 
+/** What a verified change rests on: the behavior claims that cover it, or only the project checks. */
+function verifiedHeadline({ files, signals }: RunContext) {
+  const claims = [
+    ...new Set(
+      files
+        .flatMap((file) => file.claims ?? [])
+        .filter((claim) => claim.startsWith('behavior/')),
+    ),
+  ].sort()
+  const byClaims = `${counted(claims.length, 'claim')} ${listed(claims)}`
+  const onlyExisting =
+    signals.find((signal) => signal.code === 'ONLY_EXISTING_TESTS')?.paths ?? []
+  if (onlyExisting.length)
+    return claims.length
+      ? `Verified by ${byClaims}, and ${listed(onlyExisting)} by the project's existing tests only.`
+      : `Verified by the project's existing tests only: nothing new checks ${listed(onlyExisting)}.`
+  if (claims.length) return `Verified by ${byClaims}.`
+  if (files.some((file) => file.checkedBy === 'project-checks'))
+    return signals.some((signal) => signal.code === 'TEST_FILE_ADDED')
+      ? 'Verified by the project checks, with the tests the change adds.'
+      : 'Verified by the project checks.'
+  return files.length
+    ? 'Verified: the policy ignores every changed file.'
+    : 'Verified: nothing changed since the base.'
+}
+
 /** The run's outcome in one sentence an agent can repeat. */
 function headlineOf(
   claims: Claim[],
   context: RunContext,
   waitingFor?: WaitingFor,
 ) {
-  if (!waitingFor)
-    return 'Verified: every claim passed, and nothing needs a person.'
+  if (!waitingFor) return verifiedHeadline(context)
   if (waitingFor === 'person')
     return `Not done yet: waiting for a person to ${decisions(claims, context).join('; ')}. Everything else passed.`
   const [first = 'the run has no claims', ...rest] = problems(claims, context)

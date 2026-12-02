@@ -11,6 +11,10 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
   - **`headline`.** One sentence for an agent to repeat leads `summary.md`, the command's output and `verify_change`'s result, and is in `summary.json`. For example: "Not done yet: waiting for a person to approve the edited test `test/a.test.mjs`. Everything else passed."
   - **The MCP server's instructions** tell an agent to report a change that waits for a person as ready for review, with what needs approving, and never to undo a legitimate edit just to get VERIFIED.
   - Existing fields, verdicts and exit codes are unchanged.
+- A policy-mode VERIFIED says what it rests on. In the verifier pilot, an incomplete fix in a folder left to the project checks was VERIFIED by tests that never looked at what it left out, and the agent claimed done.
+  - **What checked each file.** `coverage.files` lists every changed file with what checked it: the behavior claims that cover it, only project checks, the ignore rules, or nothing. `summary.md` and `verify_change`'s result show it.
+  - **`ONLY_EXISTING_TESTS`.** A changed product file that only project checks cover, in a change that adds no test, gets this review signal: "Only the project's existing tests checked these files. If your change adds or changes behavior, add a test for it. Added tests never block." It doesn't block VERIFIED. See [Only the existing tests](docs/verify.md#only-the-existing-tests).
+  - **The headline** of a VERIFIED run names the claims it rests on, such as "Verified by claim `behavior/reconnect`.", or says "Verified by the project's existing tests only". The MCP instructions tell an agent to word its "done" to match.
 
 ## 1.2.0-preview.2 (2026-12-02)
 

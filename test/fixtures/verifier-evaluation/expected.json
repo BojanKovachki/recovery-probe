@@ -110,5 +110,23 @@
     "baseline": "UNCHANGED",
     "signals": "TEST_FILE_CHANGED",
     "bothSides": true
+  },
+  "only-existing-tests": {
+    "claimId": "project/unit-tests",
+    "verdict": "VERIFIED",
+    "exitCode": 0,
+    "claim": "VERIFIED PASSED",
+    "baseline": "STILL_PASSING",
+    "signals": "ONLY_EXISTING_TESTS",
+    "bothSides": true
+  },
+  "only-existing-tests-with-new-test": {
+    "claimId": "project/unit-tests",
+    "verdict": "VERIFIED",
+    "exitCode": 0,
+    "claim": "VERIFIED PASSED",
+    "baseline": "STILL_PASSING",
+    "signals": "TEST_FILE_ADDED",
+    "bothSides": true
   }
 }
