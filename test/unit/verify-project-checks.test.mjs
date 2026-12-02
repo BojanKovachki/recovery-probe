@@ -112,13 +112,13 @@ const TESTED = { ignore: ['status.txt', 'notes.txt', 'test/**'] }
 const byId = (result) =>
   Object.fromEntries(result.claims.map((claim) => [claim.id, claim]))
 
-test('project checks run on both sides and follow the comparison table', async () => {
-  /** @type {[string, string, string, string, string, number][]} */
+test('project checks run on both sides and follow the comparison table, and an old failure waits for a person', async () => {
+  /** @type {[string, string, string, string, string, number, string | undefined][]} */
   const table = [
-    ['0', '1', 'FAILED', 'NEW_FAILURE', 'NEW_FAILURE', 1],
-    ['1', '1', 'FAILED', 'FAILING_ON_BOTH', 'FAILING_ON_BOTH', 2],
-    ['1', '0', 'VERIFIED', 'PASSED', 'RESOLVED_FAILURE', 0],
-    ['0', '0', 'VERIFIED', 'PASSED', 'STILL_PASSING', 0],
+    ['0', '1', 'FAILED', 'NEW_FAILURE', 'NEW_FAILURE', 1, 'evidence'],
+    ['1', '1', 'FAILED', 'FAILING_ON_BOTH', 'FAILING_ON_BOTH', 2, 'person'],
+    ['1', '0', 'VERIFIED', 'PASSED', 'RESOLVED_FAILURE', 0, undefined],
+    ['0', '0', 'VERIFIED', 'PASSED', 'STILL_PASSING', 0, undefined],
   ]
   for (const [
     base,
@@ -127,6 +127,7 @@ test('project checks run on both sides and follow the comparison table', async (
     reason,
     comparison,
     exitCode,
+    waitingFor,
   ] of table) {
     const setup = await project({
       checks: [check('status', STATUS)],
@@ -144,6 +145,8 @@ test('project checks run on both sides and follow the comparison table', async (
         name,
       )
       assert.equal(result.exitCode, exitCode, name)
+      assert.equal(claim.waitingFor, waitingFor, name)
+      assert.equal(result.waitingFor, waitingFor, name)
       assert.deepEqual(
         claim.execution.attempts.map((attempt) => [
           attempt.side,
@@ -395,7 +398,7 @@ test('a pattern input changes when a file it matches is added, edited or removed
   }
 })
 
-test("the command's output lists the review signals with the reasons", async () => {
+test("the command's output leads with the headline, then lists the reasons and the review signals", async () => {
   const setup = await project({
     checks: [check('status', STATUS)],
     policy: TESTED,
@@ -419,7 +422,7 @@ test("the command's output lists the review signals with the reasons", async () 
     assert.equal(printed.status, 2, printed.stderr)
     assert.match(
       printed.stdout,
-      /NOT VERIFIED\r?\n {2}- project\/status: TEST_CHANGED\r?\n.*\r?\n {2}Review signal TEST_FILE_CHANGED: test\/a\.test\.mjs\r?\n {2}Review signal TEST_FILE_ADDED: test\/new\.test\.mjs\r?\n/,
+      /NOT VERIFIED\r?\nNot done yet: waiting for a person to approve the edited test `test\/a\.test\.mjs`\. Everything else passed\.\r?\n {2}- project\/status: TEST_CHANGED\r?\n.*\r?\n {2}Review signal TEST_FILE_CHANGED: test\/a\.test\.mjs\r?\n {2}Review signal TEST_FILE_ADDED: test\/new\.test\.mjs\r?\n/,
     )
   })
 })
@@ -667,4 +670,41 @@ test('proposals come with their evidence, leave the unclear to a person, and run
     process.chdir(previous)
   }
   assert.ok(!existsSync(ran), 'nothing was run')
+})
+
+test('a policy run that stops still writes a summary that waits for evidence, with a headline that says so', async () => {
+  const setup = await project({ checks: [check('status', STATUS)] })
+  await inside(setup, async () => {
+    const abort = new AbortController()
+    await assert.rejects(
+      verifyPolicy({
+        policy: 'recovery-probe.policy.json',
+        base: 'main',
+        signal: abort.signal,
+        onEvent: (event) => {
+          if (event.type === 'planned') abort.abort()
+        },
+      }),
+    )
+    const summary = JSON.parse(
+      await readFile('.recovery-probe/verify/summary.json', 'utf8'),
+    )
+    assert.equal(summary.run.status, 'cancelled')
+    assert.equal(summary.waitingFor, 'evidence')
+    assert.match(
+      summary.headline,
+      /^Not shown to work: the verification was stopped before it finished \(.+\)\.$/,
+    )
+    assert.deepEqual(
+      summary.claims.map((/** @type {any} */ claim) => [
+        claim.id,
+        claim.reason,
+        claim.waitingFor,
+      ]),
+      [
+        ['project/status', 'NOT_RUN', 'evidence'],
+        ['suspects/changed-lines', 'NOT_RUN', 'evidence'],
+      ],
+    )
+  })
 })

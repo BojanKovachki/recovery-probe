@@ -1,6 +1,11 @@
 import type { StopReason } from '../process.mjs'
 import type { BaseResults, BaseReuse } from './base-reuse.mjs'
-import type { ClaimOutcome, CriteriaChange, ExecutionStatus } from './rules.mjs'
+import type {
+  ClaimOutcome,
+  CriteriaChange,
+  ExecutionStatus,
+  WaitingFor,
+} from './rules.mjs'
 import type { SetupRecord } from './setup-cache.mjs'
 
 /** Marks summary.json and verification.partial.json; readers of the older fields can ignore it. */
@@ -48,6 +53,8 @@ export interface Claim {
   outcome: ClaimOutcome
   /** One code for the outcome, such as NEW_FAILURE or EXPECTATION_CHANGED. */
   reason: string
+  /** In policy mode, when the claim isn't VERIFIED: a person's decision, or evidence that the change works. */
+  waitingFor?: WaitingFor
   /** How the candidate changed the claim's criteria: a person must approve that on the base, whatever the outcome. */
   criteriaChange?: CriteriaChange
   execution: { status: ExecutionStatus; attempts: ClaimAttempt[] }
@@ -108,6 +115,10 @@ export interface ReviewSignal {
 export interface VerificationRecord {
   schema: typeof VERIFICATION_SCHEMA
   mode: 'plan' | 'policy'
+  /** In policy mode: one sentence on where the change stands, for an agent to repeat. */
+  headline?: string
+  /** In policy mode, when the run isn't VERIFIED: a person's decision, or evidence that the change works. */
+  waitingFor?: WaitingFor
   run: RunRecord
   revisions: Revisions
   verdictRules: string

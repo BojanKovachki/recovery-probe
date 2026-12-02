@@ -87,6 +87,59 @@ export function decideClaim(facts: ClaimFacts): Decision {
   return { outcome: 'VERIFIED', reason: 'PASSED' }
 }
 
+/**
+ * In policy mode, what keeps a claim or a run from VERIFIED: a person's decision, when the checks
+ * that ran found nothing wrong, or evidence that the change works.
+ */
+export type WaitingFor = 'person' | 'evidence'
+
+/** The codes a person resolves; every other code waits for evidence. See docs/verify.md. */
+const PERSON_CODES = new Set([
+  'EXPECTATION_MISSING',
+  'POLICY_CHANGED',
+  'EXPECTATION_CHANGED',
+  'CHECK_INPUT_CHANGED',
+  'TEST_CHANGED',
+  'FAILING_ON_BOTH',
+  'BASE_NOT_ON_REMOTE',
+])
+
+/** What a reason or gap code waits for; a gap is read by the code it starts with. */
+export const waitingForCode = (code: string): WaitingFor =>
+  PERSON_CODES.has(/^[A-Z][A-Z0-9_]*/.exec(code)?.[0] ?? '')
+    ? 'person'
+    : 'evidence'
+
+/**
+ * What an unverified claim waits for. A person only when its reason is a person's and the
+ * approved criteria found nothing wrong on the candidate: they ran to the end, with complete
+ * evidence, and passed or failed on the base too. A missing expectation runs nothing.
+ */
+export function claimWaitingFor(
+  facts: ClaimFacts,
+  decision: Decision,
+): WaitingFor | undefined {
+  if (decision.outcome === 'VERIFIED') return undefined
+  if (waitingForCode(decision.reason) === 'evidence') return 'evidence'
+  if (facts.expectation === 'missing') return 'person'
+  const approved = decideClaim({ ...facts, expectation: 'present' })
+  const clean =
+    facts.execution === 'completed' &&
+    facts.attempts.every((attempt) => attempt.completed) &&
+    !facts.incomplete.length &&
+    (approved.outcome === 'VERIFIED' || approved.reason === 'FAILING_ON_BOTH')
+  return clean ? 'person' : 'evidence'
+}
+
+/** A policy claim's decision, with what it waits for when it isn't VERIFIED. */
+export function decidePolicyClaim(
+  facts: ClaimFacts,
+): Decision & { waitingFor?: WaitingFor } {
+  const decision = decideClaim(facts)
+  const waitingFor = claimWaitingFor(facts, decision)
+  return waitingFor ? { ...decision, waitingFor } : decision
+}
+
 /** What decides a policy run as a whole. */
 export interface RunFacts {
   claims: Decision[]
@@ -121,4 +174,24 @@ export function decideRun(facts: RunFacts): {
     verdict: verified ? 'VERIFIED' : 'NOT_VERIFIED',
     exitCode: regressed ? 1 : verified ? 0 : 2,
   }
+}
+
+/**
+ * What an unverified run waits for: a person only when every unverified claim does and every
+ * run-level gap is a person's. Files no claim covers and changed tests are a person's.
+ */
+export function runWaitingFor(
+  facts: Omit<RunFacts, 'claims'> & {
+    claims: (Decision & { waitingFor?: WaitingFor })[]
+  },
+): WaitingFor | undefined {
+  if (decideRun(facts).verdict === 'VERIFIED') return undefined
+  const person =
+    facts.claims.length > 0 &&
+    facts.policyRecorded &&
+    facts.claims.every(
+      (claim) => claim.outcome === 'VERIFIED' || claim.waitingFor === 'person',
+    ) &&
+    facts.runGaps.every((gap) => waitingForCode(gap) === 'person')
+  return person ? 'person' : 'evidence'
 }

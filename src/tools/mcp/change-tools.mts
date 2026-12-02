@@ -9,10 +9,9 @@ import {
   verifyPolicy,
   type Verification,
 } from '../verify.mjs'
-import { PARTIAL_SUMMARY } from '../verify/record.mjs'
-import type { Claim } from '../verify/types.mjs'
 import { integer, text } from './args.mjs'
 import type { McpTool } from './server.mjs'
+import { claimsOf, lastVerification, standingOf } from './verify-result.mjs'
 
 const MAX_SUSPECTS = 200
 
@@ -124,20 +123,9 @@ export const compareReportsTool: McpTool = {
     }),
 }
 
-const VERIFY_FOLDER = join('.recovery-probe', 'verify')
-
-const claimsOf = (
-  claims: Pick<Claim, 'id' | 'outcome' | 'reason' | 'criteriaChange'>[],
-) =>
-  claims.map(({ id, outcome, reason, criteriaChange }) => ({
-    id,
-    outcome,
-    reason,
-    ...(criteriaChange ? { criteriaChange } : {}),
-  }))
-
 /** What verify_change returns from a finished verification. */
 const resultOf = (result: Verification) => ({
+  ...standingOf(result),
   verdict: result.verdict,
   reasons: result.reasons,
   checks: result.checks.map(({ name, verified, reason, comparison }) => ({
@@ -151,37 +139,6 @@ const resultOf = (result: Verification) => ({
   suspects: result.suspects.slice(0, MAX_SUSPECTS),
   markdown: result.markdown,
 })
-
-/** The last verification here: a run in progress or stopped, else the last summary. */
-async function lastVerification() {
-  for (const [source, file] of [
-    ['partial', PARTIAL_SUMMARY],
-    ['summary', 'summary.json'],
-  ] as const) {
-    const text = await readFile(join(VERIFY_FOLDER, file), 'utf8').catch(
-      () => null,
-    )
-    if (text === null) continue
-    const {
-      verdict,
-      exitCode,
-      reasons,
-      run,
-      claims = [],
-      reviewSignals,
-      runGaps,
-    } = JSON.parse(text)
-    return {
-      source,
-      ...(verdict ? { verdict, exitCode, reasons } : {}),
-      run,
-      claims: claimsOf(claims),
-      ...(reviewSignals ? { reviewSignals } : {}),
-      ...(runGaps ? { runGaps } : {}),
-    }
-  }
-  throw new Error(`No verification has run here yet: ${VERIFY_FOLDER} is empty`)
-}
 
 /** Arguments that don't go together, each with what to do about it. */
 const CONFLICTS: [(args: Record<string, unknown>) => unknown, string][] = [
@@ -253,7 +210,7 @@ export const verifyChangeTool: McpTool = {
   name: 'verify_change',
   title: 'Verify a code change with before and after evidence',
   description:
-    'Call with baseline true before changing the code, and without it before saying the change is done. The plan file lists the checks that prove the change. Verify reruns them, compares the runs with the baseline, and scans the lines changed since the plan base for suspects. VERIFIED needs every check improved or clean with complete runs on both sides, and no suspect on a changed line; otherwise the reasons say what to resolve. Do not call a change done while it is NOT_VERIFIED. Experimental: with policy and base, the claims and their criteria come from the policy as committed on base, and a change to them is NOT_VERIFIED until it is reviewed and merged. status true returns the last result, or the record of a run still going or stopped, without running anything.',
+    'Call with baseline true before changing the code, and without it before saying the change is done. The plan file lists the checks that prove the change. Verify reruns them, compares the runs with the baseline, and scans the lines changed since the plan base for suspects. VERIFIED needs every check improved or clean with complete runs on both sides, and no suspect on a changed line; otherwise the reasons say what to resolve. Do not call a change done while it is NOT_VERIFIED. Experimental: with policy and base, the claims and their criteria come from the policy as committed on base, and a change to them is NOT_VERIFIED until it is reviewed and merged. The result then starts with a headline to repeat, and NOT_VERIFIED says what it waits for: a person (ready for review: name what needs approving) or evidence (not shown to work). status true returns the last result, or the record of a run still going or stopped, without running anything.',
   inputSchema: {
     type: 'object',
     properties: {

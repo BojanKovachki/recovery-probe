@@ -185,6 +185,7 @@ function report(result: Verification) {
   console.log(
     `\n${result.verdict === 'VERIFIED' ? 'VERIFIED' : 'NOT VERIFIED'}`,
   )
+  if (result.headline) console.log(result.headline)
   for (const reason of result.reasons) console.log(`  - ${reason}`)
   for (const signal of result.reviewSignals ?? [])
     console.log(`  Review signal ${signalText(signal)}`)

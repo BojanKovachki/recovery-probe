@@ -94,6 +94,8 @@ async function runCase(id, claimId) {
     return {
       verdict: result.verdict,
       exitCode: result.exitCode,
+      waitingFor: result.waitingFor,
+      headline: result.headline,
       claim: claim && `${claim.outcome} ${claim.reason}`,
       baseline: claim?.baseline.comparison,
       criteriaChange: claim?.criteriaChange,

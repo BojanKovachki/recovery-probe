@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideClaim, decideRun } from '../../dist/tools/verify/rules.mjs'
+import {
+  claimWaitingFor,
+  decideClaim,
+  decidePolicyClaim,
+  decideRun,
+  runWaitingFor,
+  waitingForCode,
+} from '../../dist/tools/verify/rules.mjs'
 
 /** @typedef {import('../../dist/tools/verify/rules.mjs').ClaimFacts} ClaimFacts */
 /** @typedef {import('../../dist/tools/verify/rules.mjs').RunFacts} RunFacts */
@@ -244,4 +251,184 @@ test('a run is verified only when every claim is and nothing blocks it, and exit
   ]
   for (const [name, facts, verdict, exitCode] of cases)
     assert.deepEqual(run(facts), { verdict, exitCode }, name)
+})
+
+test('every code waits for exactly one kind: a person resolves criteria changes, open questions, old failures and an unpushed base', () => {
+  /** @type {[string, string][]} */
+  const codes = [
+    ['EXPECTATION_MISSING', 'person'],
+    ['POLICY_CHANGED', 'person'],
+    ['EXPECTATION_CHANGED', 'person'],
+    ['CHECK_INPUT_CHANGED', 'person'],
+    ['TEST_CHANGED', 'person'],
+    ['FAILING_ON_BOTH', 'person'],
+    ['BASE_NOT_ON_REMOTE', 'person'],
+    ['NEW_FAILURE', 'evidence'],
+    ['NOT_COMPARABLE', 'evidence'],
+    ['UNSTABLE', 'evidence'],
+    ['TIMED_OUT', 'evidence'],
+    ['BUDGET_EXHAUSTED', 'evidence'],
+    ['FAILED_TO_START', 'evidence'],
+    ['NOT_RUN', 'evidence'],
+    ['SUSPECTS_ON_CHANGED_LINES', 'evidence'],
+    ['APP_REVISION_UNKNOWN', 'evidence'],
+    ['FAULT_NOT_TRIGGERED', 'evidence'],
+    ['CHECK_MODIFIED_TRACKED_FILES', 'evidence'],
+    [
+      'POLICY_NOT_ON_BASE: recovery-probe.policy.json is not committed',
+      'evidence',
+    ],
+    ['A_CODE_NOBODY_LISTED', 'evidence'],
+  ]
+  for (const [code, kind] of codes)
+    assert.equal(waitingForCode(code), kind, code)
+})
+
+test('an unverified claim waits for a person only when the approved criteria found nothing wrong', () => {
+  /** @type {[string, Partial<ClaimFacts>, string | undefined][]} */
+  const cases = [
+    ['a verified claim waits for nothing', {}, undefined],
+    [
+      'an open question runs nothing',
+      { expectation: 'missing', attempts: [], execution: 'skipped' },
+      'person',
+    ],
+    ['a changed test that passes', { expectation: 'TEST_CHANGED' }, 'person'],
+    [
+      'a changed test that fails',
+      { expectation: 'TEST_CHANGED', attempts: [failed] },
+      'evidence',
+    ],
+    [
+      'a changed check input that timed out',
+      { expectation: 'CHECK_INPUT_CHANGED', execution: 'timed-out' },
+      'evidence',
+    ],
+    [
+      'a changed expectation with incomplete evidence',
+      {
+        expectation: 'EXPECTATION_CHANGED',
+        incomplete: ['FAULT_NOT_TRIGGERED'],
+      },
+      'evidence',
+    ],
+    [
+      'a changed policy whose check already failed on the base',
+      {
+        expectation: 'POLICY_CHANGED',
+        attempts: [failed],
+        failure: 'FAILING_ON_BOTH',
+      },
+      'person',
+    ],
+    [
+      'a check that fails on both sides',
+      { attempts: [failed], failure: 'FAILING_ON_BOTH' },
+      'person',
+    ],
+    [
+      'a check that fails on both sides but changed tracked files',
+      {
+        attempts: [failed],
+        failure: 'FAILING_ON_BOTH',
+        incomplete: ['CHECK_MODIFIED_TRACKED_FILES'],
+      },
+      'evidence',
+    ],
+    ['a new failure', { attempts: [failed] }, 'evidence'],
+    [
+      'a new failure under changed but approved criteria',
+      {
+        expectation: 'POLICY_CHANGED',
+        approvedCriteriaRan: true,
+        attempts: [failed],
+      },
+      'evidence',
+    ],
+    ['an unstable claim', { attempts: [failed, passed] }, 'evidence'],
+    [
+      'a stopped run',
+      { attempts: [stoppedFailing], failure: 'FAILING_ON_BOTH' },
+      'evidence',
+    ],
+    ['a run cut short', { execution: 'budget-exhausted' }, 'evidence'],
+  ]
+  for (const [name, facts, kind] of cases) {
+    const full = {
+      expectation: /** @type {const} */ ('present'),
+      attempts: [passed],
+      execution: /** @type {const} */ ('completed'),
+      incomplete: [],
+      failure: 'NEW_FAILURE',
+      ...facts,
+    }
+    const decision = decideClaim(full)
+    assert.equal(claimWaitingFor(full, decision), kind, name)
+    assert.deepEqual(
+      decidePolicyClaim(full),
+      kind ? { ...decision, waitingFor: kind } : decision,
+      name,
+    )
+  }
+})
+
+test('an unverified run waits for a person only when every unverified claim and run gap does', () => {
+  /** @type {(waitingFor: string, reason?: string, outcome?: string) => any} */
+  const waiting = (
+    waitingFor,
+    reason = 'TEST_CHANGED',
+    outcome = 'NOT_VERIFIED',
+  ) => ({
+    outcome,
+    reason,
+    waitingFor,
+  })
+  /** @type {[string, Partial<RunFacts>, string | undefined][]} */
+  const cases = [
+    ['a verified run waits for nothing', {}, undefined],
+    ['a file no claim covers', { uncovered: ['src/theme.js'] }, 'person'],
+    ['a changed test', { changedTests: ['test/a.test.mjs'] }, 'person'],
+    ['a base not on its remote', { runGaps: ['BASE_NOT_ON_REMOTE'] }, 'person'],
+    [
+      'a policy missing on the base',
+      { runGaps: ['POLICY_NOT_ON_BASE: not committed'], policyRecorded: false },
+      'evidence',
+    ],
+    [
+      'claims that wait for a person, one of them failing on both sides',
+      {
+        claims: [
+          verified,
+          waiting('person'),
+          waiting('person', 'FAILING_ON_BOTH', 'FAILED'),
+        ],
+      },
+      'person',
+    ],
+    [
+      'one claim that waits for evidence',
+      { claims: [waiting('person'), waiting('evidence', 'TIMED_OUT')] },
+      'evidence',
+    ],
+    [
+      'a new failure',
+      { claims: [waiting('evidence', 'NEW_FAILURE', 'FAILED')] },
+      'evidence',
+    ],
+    ['no claims', { claims: [] }, 'evidence'],
+    ['no policy identity', { policyRecorded: false }, 'evidence'],
+  ]
+  for (const [name, facts, kind] of cases)
+    assert.equal(
+      runWaitingFor({
+        claims: [verified],
+        policyRecorded: true,
+        runGaps: [],
+        uncovered: [],
+        changedTests: [],
+        ...facts,
+      }),
+      kind,
+      name,
+    )
 })

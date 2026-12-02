@@ -6,7 +6,11 @@ import type { Suspect } from '../suspects/source.mjs'
 import type { VerifyCheck, VerifyPlan } from '../verify-plan.mjs'
 import type { CheckResult } from '../watch/checks.mjs'
 import type { PendingClaim } from './record.mjs'
-import { decideClaim, type ExecutionStatus } from './rules.mjs'
+import {
+  decideClaim,
+  decidePolicyClaim,
+  type ExecutionStatus,
+} from './rules.mjs'
 import type { Claim, ClaimAttempt, Expectation } from './types.mjs'
 
 /** A plan's checks are the criteria, and nobody approves a plan file. */
@@ -168,9 +172,11 @@ export function suspectClaim(
   const ran = scan.error === undefined
   const incomplete = scan.suspects.length ? ['SUSPECTS_ON_CHANGED_LINES'] : []
   const execution = ran ? 'completed' : 'failed-to-start'
+  const decide =
+    expectation.source === 'policy' ? decidePolicyClaim : decideClaim
   return {
     ...pendingSuspectClaim(base, expectation),
-    ...decideClaim({
+    ...decide({
       expectation: 'present',
       attempts: ran ? [{ completed: true, failed: false }] : [],
       execution,

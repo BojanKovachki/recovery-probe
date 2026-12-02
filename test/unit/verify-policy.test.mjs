@@ -501,17 +501,24 @@ test('verify_change runs policy mode, returns the last result with status, and r
     assert.equal(status.source, 'summary')
     assert.equal(status.verdict, 'NOT_VERIFIED')
     assert.equal(status.run.status, 'completed')
+    assert.equal(status.waitingFor, 'evidence')
+    assert.equal(
+      status.headline,
+      "Not shown to work: `behavior/items-keep-content` isn't verified: the scenarios ran against an app started by hand, so which code it ran is unknown.",
+    )
     assert.deepEqual(status.claims, [
       {
         id: 'project/unit-tests',
         outcome: 'NOT_VERIFIED',
         reason: 'CHECK_INPUT_CHANGED',
+        waitingFor: 'person',
         criteriaChange: 'CHECK_INPUT_CHANGED',
       },
       {
         id: 'behavior/items-keep-content',
         outcome: 'NOT_VERIFIED',
         reason: 'APP_REVISION_UNKNOWN',
+        waitingFor: 'evidence',
       },
       { id: 'suspects/changed-lines', outcome: 'VERIFIED', reason: 'PASSED' },
     ])
@@ -527,6 +534,46 @@ test('verify_change runs policy mode, returns the last result with status, and r
     )
     assert.equal(usage.status, 3)
     assert.match(usage.stderr, /--policy needs --base REF/)
+  })
+})
+
+test('verify_change leads with the headline and what the run waits for, and summary.md puts the headline under its title', async () => {
+  const setup = await project({
+    'recovery-probe.policy.json': JSON.stringify({ ...POLICY, claims: [] }),
+  })
+  await inside(setup, async () => {
+    await writeFile('src/theme.js', 'export const theme = {}\n')
+    const result = /** @type {any} */ (
+      await verifyChangeTool.run(
+        { policy: 'recovery-probe.policy.json', base: 'main' },
+        { signal: new AbortController().signal },
+      )
+    )
+    const headline =
+      'Not done yet: waiting for a person to decide on the changed file no claim covers: `src/theme.js`. Everything else passed.'
+    assert.deepEqual(Object.keys(result).slice(0, 3), [
+      'headline',
+      'waitingFor',
+      'verdict',
+    ])
+    assert.equal(result.headline, headline)
+    assert.equal(result.waitingFor, 'person')
+    assert.equal(result.verdict, 'NOT_VERIFIED')
+    assert.ok(
+      result.claims.every((/** @type {any} */ claim) => !claim.waitingFor),
+      'every claim passed',
+    )
+    assert.match(
+      await readFile('.recovery-probe/verify/summary.md', 'utf8'),
+      new RegExp(
+        `^\\*\\*Recovery Probe verify: not verified\\*\\*\\n\\n${headline.replace(/[.*`()]/g, '\\$&')}\\n\\n- `,
+      ),
+    )
+    const summary = JSON.parse(
+      await readFile('.recovery-probe/verify/summary.json', 'utf8'),
+    )
+    assert.equal(summary.headline, headline)
+    assert.equal(summary.waitingFor, 'person')
   })
 })
 
