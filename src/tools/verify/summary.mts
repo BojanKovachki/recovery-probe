@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Suspect } from '../suspects/source.mjs'
-import { scanForSuspects } from '../suspects/scan.mjs'
+import { scanForSuspects, type ChangedLineIgnore } from '../suspects/scan.mjs'
 import type { CheckVerification } from './check.mjs'
 import type { RunEnd, VerificationLog } from './record.mjs'
 import type {
@@ -25,19 +25,48 @@ export interface VerificationFields {
 
 export type Verification = VerificationFields & VerificationRecord
 
+/** The suspects on lines changed since a base, those an ignore comment dismisses, or why the scan didn't run. */
+export interface ChangedLineScan {
+  suspects: Suspect[]
+  ignored: ChangedLineIgnore[]
+  error?: string
+}
+
 /** The suspects on lines changed since `base`, or why the scan didn't run. */
-export async function scanChangedLines(
-  base: string,
-): Promise<{ suspects: Suspect[]; error?: string }> {
+export async function scanChangedLines(base: string): Promise<ChangedLineScan> {
   try {
-    const { suspects } = await scanForSuspects({
+    const { suspects, ignored = [] } = await scanForSuspects({
       changedSince: base,
       changedLinesOnly: true,
     })
-    return { suspects }
+    return { suspects, ignored }
   } catch (error) {
-    return { suspects: [], error: (error as Error).message }
+    return { suspects: [], ignored: [], error: (error as Error).message }
   }
+}
+
+/** The ignore comments the change added or edited, or put above a flagged line it added, once each, with their reasons. */
+export function ignoreCommentSignal(
+  ignored: ChangedLineIgnore[],
+  note?: string,
+): ReviewSignal[] {
+  const comments = new Map<string, NonNullable<ReviewSignal['comments']>[0]>()
+  for (const { file, ignore } of ignored)
+    if (ignore.addedByChange)
+      comments.set(`${file}:${ignore.line}`, {
+        file,
+        line: ignore.line,
+        ...(ignore.reason ? { reason: ignore.reason } : {}),
+      })
+  if (!comments.size) return []
+  return [
+    {
+      code: 'IGNORE_COMMENT_ADDED',
+      paths: [...comments.keys()],
+      comments: [...comments.values()],
+      ...(note ? { note } : {}),
+    },
+  ]
 }
 
 /** Why the scan keeps the change from being verified, if it does. */
@@ -54,9 +83,16 @@ export const reasonOf = (claim: Claim) =>
     ? `${claim.reason}, and ${claim.criteriaChange} needs approval on the base`
     : claim.reason
 
-/** A review signal on one line: its code, its files, and its note. */
-export const signalText = ({ code, paths, note }: ReviewSignal) =>
-  `${code}: ${paths.join(', ')}${note ? `. ${note}` : ''}`
+/** A review signal on one line: its code, its files or comments, and its note. */
+export const signalText = ({ code, paths, note, comments }: ReviewSignal) => {
+  const items = comments
+    ? comments.map(
+        ({ file, line, reason }) =>
+          `${file}:${line} (${reason ?? 'no reason'})`,
+      )
+    : paths
+  return `${code}: ${items.join(', ')}${note ? `. ${note}` : ''}`
+}
 
 const CHECKED_BY: Record<FileCoverage['checkedBy'], string> = {
   behavior: '',

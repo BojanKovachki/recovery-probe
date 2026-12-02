@@ -112,9 +112,12 @@ export interface ReviewSignal {
     | 'TEST_FILE_CHANGED'
     | 'TEST_FILE_ADDED'
     | 'ONLY_EXISTING_TESTS'
+    | 'IGNORE_COMMENT_ADDED'
   paths: string[]
   /** What the signal asks of the reader, when its code doesn't say it all. */
   note?: string
+  /** For IGNORE_COMMENT_ADDED: each comment's file, line and reason. */
+  comments?: { file: string; line: number; reason?: string }[]
 }
 
 /** What checked a changed file in policy mode. */

@@ -263,6 +263,7 @@ test('every code waits for exactly one kind: a person resolves criteria changes,
     ['TEST_CHANGED', 'person'],
     ['FAILING_ON_BOTH', 'person'],
     ['BASE_NOT_ON_REMOTE', 'person'],
+    ['IGNORE_COMMENT_ADDED', 'person'],
     ['NEW_FAILURE', 'evidence'],
     ['NOT_COMPARABLE', 'evidence'],
     ['UNSTABLE', 'evidence'],
@@ -352,6 +353,16 @@ test('an unverified claim waits for a person only when the approved criteria fou
       'evidence',
     ],
     ['a run cut short', { execution: 'budget-exhausted' }, 'evidence'],
+    [
+      'a scan whose only gap is a new ignore comment',
+      { incomplete: ['IGNORE_COMMENT_ADDED'] },
+      'person',
+    ],
+    [
+      'a scan with a new ignore comment and another suspect',
+      { incomplete: ['SUSPECTS_ON_CHANGED_LINES', 'IGNORE_COMMENT_ADDED'] },
+      'evidence',
+    ],
   ]
   for (const [name, facts, kind] of cases) {
     const full = {

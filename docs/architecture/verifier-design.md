@@ -342,6 +342,7 @@ For the whole run:
   - A claim waits for a `person` when its reason is `EXPECTATION_MISSING`, a criteria change, or `FAILING_ON_BOTH`, and the approved criteria found nothing wrong on the candidate: they ran to the end with complete evidence, and passed or failed on the base too. A missing expectation runs nothing. Every other claim waits for `evidence`.
   - The run waits for a `person` when every claim that isn't VERIFIED does, and every run-level gap is `BASE_NOT_ON_REMOTE`. Uncovered files and changed tests are a person's. Otherwise it waits for `evidence`.
   - Neither changes the verdict or the exit code. Plan mode has neither: nobody approves a plan.
+- **A scan the policy turns off.** With `"suspectScan": false` on the base, the scan claim is NOT_VERIFIED with `TURNED_OFF_BY_POLICY` and doesn't count toward the verdict, and a VERIFIED headline says the scan is off.
 - **What VERIFIED rests on.** `coverage.files` says what checked each changed file: a behavior claim, only project checks, the ignore rules, or nothing. A VERIFIED headline names the behavior claims that cover the change, or says it rests on the project's existing tests only.
 
 ### Examples
@@ -465,6 +466,7 @@ A change that weakens a test can make a project check pass, so tests are criteri
 
 - `TEST_FILE_DELETED` and `TEST_FILE_CHANGED`: criteria changes. Every project check is `NOT_VERIFIED` with `TEST_CHANGED`, since its command runs the candidate's tests, and the run is `NOT_VERIFIED` even without project checks. Approval works as for any criterion: the change lands in the base.
 - `TEST_FILE_ADDED`: only for review. New tests can only strengthen verification, so they never block VERIFIED.
+- `IGNORE_COMMENT_ADDED`: ignore comments the change added or edited, or put above a flagged line it added, with their reasons. An ignore comment hides a suspect, so it's a criterion: in policy mode a new one hides nothing until it's on the base, and one without a reason never hides anything. When a new comment with a reason is all that keeps the scan from verifying, the scan claim is NOT_VERIFIED with `IGNORE_COMMENT_ADDED` and waits for a person. Plan mode only lists them.
 - `ONLY_EXISTING_TESTS`: changed product files that only project checks cover, when the change adds or edits no test. A product file is a source file that is neither a test nor a check's input. Only for review: the verdict stays VERIFIED, and its headline says it rests on the project's existing tests only. The [pilot](../../evaluations/verifier-pilot/REPORT.md) had an incomplete fix VERIFIED this way, by tests that never looked at what it left out.
 
 A renamed test is deleted at its old path and added at its new one. Without `testFiles`, the patterns are `**/test/**`, `**/tests/**`, `**/__tests__/**`, `**/*.test.*` and `**/*.spec.*`; `"testFiles": []` turns this off. A changed check input is reported on its claim as `CHECK_INPUT_CHANGED`, not as a signal.

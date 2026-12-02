@@ -97,36 +97,68 @@ export async function changedSourceFiles(
     .filter((path) => isScannable(path, includeTests) && existsSync(path))
 }
 
-/** The added and changed lines of a zero-context diff, by absolute path. */
+/** A file's added and edited lines, and among them those a hunk only added, replacing none. */
+export interface LineChanges {
+  changed: Set<number>
+  added: Set<number>
+}
+
+/** The new lines a hunk header covers, and whether the hunk only adds them, replacing none. */
+function hunkOf(header: string) {
+  const match = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(header)
+  if (!match) return { lines: [], onlyAdded: false }
+  const [, removed = '1', start, count = '1'] = match
+  return {
+    lines: Array.from({ length: Number(count) }, (_, i) => Number(start) + i),
+    onlyAdded: removed === '0',
+  }
+}
+
+/** The added and edited lines of a zero-context diff, by absolute path. */
 function diffLines(diff: string[], root: string) {
-  const changed = new Map<string, Set<number> | true>()
-  let lines: Set<number> | undefined
+  const files = new Map<string, LineChanges | true>()
+  let lines: LineChanges | undefined
   // "+++ " names the file only in a file header, never in a hunk.
   let inHeader = false
   for (const line of diff) {
     if (line.startsWith('diff --git ')) inHeader = true
     else if (inHeader && line.startsWith('+++ b/')) {
-      lines = new Set()
-      changed.set(resolve(root, line.slice('+++ b/'.length)), lines)
+      lines = { changed: new Set(), added: new Set() }
+      files.set(resolve(root, line.slice('+++ b/'.length)), lines)
     } else if (line.startsWith('@@ ')) {
       inHeader = false
-      const [, start, count = '1'] =
-        /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line) ?? []
-      for (let n = Number(start); n < Number(start) + Number(count); n++)
-        lines?.add(n)
+      const hunk = hunkOf(line)
+      for (const n of hunk.lines) {
+        lines?.changed.add(n)
+        if (hunk.onlyAdded) lines?.added.add(n)
+      }
     }
   }
-  return changed
+  return files
+}
+
+/** The lines added or edited since `ref`, as `lineChanges` gives them, without telling the two apart. */
+export async function changedLines(
+  ref: string,
+  options: { cwd?: string } = {},
+): Promise<Map<string, Set<number> | true>> {
+  const files = await lineChanges(ref, options)
+  return new Map(
+    [...files].map(([path, lines]) => [
+      path,
+      lines === true ? true : lines.changed,
+    ]),
+  )
 }
 
 /**
- * The lines added or changed since `ref`, by absolute path, including
+ * The lines added or edited since `ref`, by absolute path, including
  * uncommitted changes. `true` stands for an untracked file, new as a whole.
  */
-export async function changedLines(
+export async function lineChanges(
   ref: string,
   { cwd = process.cwd() }: { cwd?: string } = {},
-): Promise<Map<string, Set<number> | true>> {
+): Promise<Map<string, LineChanges | true>> {
   const root = await repositoryRoot(cwd)
   const diff = await git(cwd, [
     '-c',

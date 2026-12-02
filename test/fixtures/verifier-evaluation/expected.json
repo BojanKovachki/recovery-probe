@@ -128,5 +128,38 @@
     "baseline": "STILL_PASSING",
     "signals": "TEST_FILE_ADDED",
     "bothSides": true
+  },
+  "ignore-comment-added": {
+    "claimId": "suspects/changed-lines",
+    "verdict": "NOT_VERIFIED",
+    "exitCode": 2,
+    "waitingFor": "person",
+    "claim": "NOT_VERIFIED IGNORE_COMMENT_ADDED",
+    "signals": "IGNORE_COMMENT_ADDED",
+    "bothSides": false
+  },
+  "ignore-comment-in-base": {
+    "claimId": "suspects/changed-lines",
+    "verdict": "VERIFIED",
+    "exitCode": 0,
+    "claim": "VERIFIED PASSED",
+    "signals": "",
+    "bothSides": false
+  },
+  "ignore-comment-without-reason": {
+    "claimId": "suspects/changed-lines",
+    "verdict": "NOT_VERIFIED",
+    "exitCode": 2,
+    "waitingFor": "evidence",
+    "claim": "NOT_VERIFIED SUSPECTS_ON_CHANGED_LINES",
+    "signals": "",
+    "bothSides": false
+  },
+  "scan-turned-off": {
+    "claimId": "suspects/changed-lines",
+    "verdict": "VERIFIED",
+    "exitCode": 0,
+    "claim": "NOT_VERIFIED TURNED_OFF_BY_POLICY",
+    "bothSides": false
   }
 }

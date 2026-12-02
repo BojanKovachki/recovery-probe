@@ -363,3 +363,41 @@ test('a verification in progress keeps verification.partial.json up to date', as
     assert.ok(!existsSync(join(out, 'verification.partial.json')))
   })
 })
+
+test('plan mode still honors every ignore comment, and only lists the ones the change added', async () => {
+  const root = await repo()
+  await inside(root, async () => {
+    const out = join(root, '.recovery-probe', 'verify')
+    const clean = () => runner([action([['FEEDBACK_SHOWN', 'observation']])])
+    await recordBaseline({ plan: plan(), directory: out, runCommand: clean() })
+    const untouched = await verifyChange({
+      plan: plan(),
+      directory: out,
+      runCommand: clean(),
+    })
+    assert.equal(untouched.reviewSignals, undefined, 'no comment, no signal')
+    await writeFile(
+      join(root, 'src', 'store.ts'),
+      'export const a = 1\nexport const rows = async () => (await load()) ?? []\nexport const b = 2\n// recovery-probe-ignore\nexport const more = async () => (await load()) ?? []\n',
+    )
+    const result = await verifyChange({
+      plan: plan(),
+      directory: out,
+      runCommand: clean(),
+    })
+    assert.equal(result.verdict, 'VERIFIED', result.reasons.join('; '))
+    assert.deepEqual(result.suspects, [])
+    assert.deepEqual(result.reviewSignals, [
+      {
+        code: 'IGNORE_COMMENT_ADDED',
+        paths: ['src/store.ts:4'],
+        comments: [{ file: 'src/store.ts', line: 4 }],
+      },
+    ])
+    assert.deepEqual(
+      JSON.parse(await readFile(join(out, 'summary.json'), 'utf8'))
+        .reviewSignals,
+      result.reviewSignals,
+    )
+  })
+})

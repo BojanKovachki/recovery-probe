@@ -19,13 +19,16 @@ import {
   planClaim,
   suspectClaim,
 } from './verify/plan-claims.mjs'
-import { VerificationLog } from './verify/record.mjs'
+import { VerificationLog, type RunEnd } from './verify/record.mjs'
+import type { Claim } from './verify/types.mjs'
 import { folderOf, runSide, type VerifyOptions } from './verify/side.mjs'
 import {
   finishVerification,
+  ignoreCommentSignal,
   scanChangedLines,
   scanReason,
   summarizedEvenIfStopped,
+  type ChangedLineScan,
   type Verification,
 } from './verify/summary.mjs'
 
@@ -110,7 +113,18 @@ export async function verifyChange(
     ...(await planClaims(directory, plan, after, { baseline, before, checks })),
     suspectClaim(plan.base, scan, PLAN_EXPECTATION),
   ]
-  return finishVerification(log, fields, { status: 'completed', claims })
+  return finishVerification(log, fields, planEnd(claims, scan))
+}
+
+/** How a plan's verification ends: its claims, and the ignore comments the change added. */
+function planEnd(claims: Claim[], scan: ChangedLineScan): RunEnd {
+  // Plan mode keeps honoring every ignore comment; it only lists the ones the change added.
+  const reviewSignals = ignoreCommentSignal(scan.ignored)
+  return {
+    status: 'completed',
+    claims,
+    ...(reviewSignals.length ? { reviewSignals } : {}),
+  }
 }
 
 /** Each plan check as a claim, from its runs after the change and its comparison. */

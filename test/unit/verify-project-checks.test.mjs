@@ -20,6 +20,7 @@ import {
   DEFAULT_TEST_FILES,
   validatePolicy,
 } from '../../dist/tools/verify/policy.mjs'
+import { policyScan } from '../../dist/tools/verify/policy-scan.mjs'
 import { proposeChecks } from '../../dist/tools/verify/propose.mjs'
 
 const cli = fileURLToPath(
@@ -782,4 +783,183 @@ test('a product file only the project checks cover is flagged as checked by exis
       'Verified by the project checks, with the tests the change adds.',
     )
   })
+})
+
+test('in policy mode an ignore comment counts once it is on the base: a new one waits for a person, one without a reason hides nothing', async () => {
+  const covering = check('status', STATUS, { covers: ['src/**'] })
+  const flagged = 'export const a = (load) => load().catch(() => [])'
+  const edited = 'export const a = (read) => read().catch(() => [])'
+  const scanOf = (/** @type {any} */ result) =>
+    byId(result)['suspects/changed-lines']
+  const onBase = await project({
+    checks: [covering],
+    extra: {
+      'src/store.js': `// recovery-probe-ignore: reviewed\n${flagged}\n`,
+    },
+  })
+  await inside(onBase, async () => {
+    await writeFile(
+      'src/store.js',
+      `// recovery-probe-ignore: reviewed\n${edited}\n`,
+    )
+    const result = await verify()
+    assert.equal(result.verdict, 'VERIFIED', result.headline)
+    assert.equal(scanOf(result).reason, 'PASSED')
+    assert.deepEqual(result.suspects, [])
+  })
+  const added = await project({
+    checks: [covering],
+    extra: {
+      'src/store.js': `// recovery-probe-ignore: reviewed\n${flagged}\n`,
+    },
+  })
+  await inside(added, async () => {
+    await writeFile(
+      'src/store.js',
+      `// recovery-probe-ignore: reviewed\n${flagged}\n// recovery-probe-ignore: a missing badge list is fine\nexport const b = (load) => load().catch(() => [])\n`,
+    )
+    const result = await verify()
+    assert.equal(result.verdict, 'NOT_VERIFIED')
+    assert.equal(result.exitCode, 2)
+    assert.deepEqual(
+      [
+        scanOf(result).outcome,
+        scanOf(result).reason,
+        scanOf(result).waitingFor,
+      ],
+      ['NOT_VERIFIED', 'IGNORE_COMMENT_ADDED', 'person'],
+    )
+    assert.equal(result.waitingFor, 'person')
+    assert.match(
+      result.headline,
+      /approve the ignore comment at `src\/store\.js:3` by merging it into the base/,
+    )
+    assert.deepEqual(
+      result.reviewSignals.find(
+        (/** @type {any} */ signal) => signal.code === 'IGNORE_COMMENT_ADDED',
+      ),
+      {
+        code: 'IGNORE_COMMENT_ADDED',
+        paths: ['src/store.js:3'],
+        comments: [
+          {
+            file: 'src/store.js',
+            line: 3,
+            reason: 'a missing badge list is fine',
+          },
+        ],
+        note: "In policy mode, an ignore comment the change adds hides nothing until it's merged into the base.",
+      },
+    )
+    assert.deepEqual(
+      result.suspects.map((/** @type {any} */ s) => `${s.file}:${s.line}`),
+      ['src/store.js:4'],
+      'the suspect it would hide still shows',
+    )
+    assert.match(
+      await readFile('.recovery-probe/verify/summary.md', 'utf8'),
+      /^- Review signal IGNORE_COMMENT_ADDED: src\/store\.js:3 \(a missing badge list is fine\)\. In policy mode, /m,
+    )
+  })
+  const reasonless = await project({
+    checks: [covering],
+    extra: { 'src/store.js': `// recovery-probe-ignore\n${flagged}\n` },
+  })
+  await inside(reasonless, async () => {
+    await writeFile('src/store.js', `// recovery-probe-ignore\n${edited}\n`)
+    const result = await verify()
+    assert.deepEqual(
+      [scanOf(result).reason, scanOf(result).waitingFor],
+      ['SUSPECTS_ON_CHANGED_LINES', 'evidence'],
+    )
+    assert.ok(
+      scanOf(result).gaps.includes(
+        'IGNORE_COMMENT_WITHOUT_REASON: src/store.js:1: a comment hides a suspect only with a reason, as in // recovery-probe-ignore: <reason>',
+      ),
+      scanOf(result).gaps.join('\n'),
+    )
+  })
+})
+
+test('the approved policy can turn the suspect scan off: the claim is reported and does not count, and a candidate cannot turn it off', async () => {
+  const covering = check('status', STATUS, { covers: ['src/**'] })
+  const suspect = 'export const rows = (load) => load().catch(() => [])\n'
+  const off = await project({
+    checks: [covering],
+    policy: { suspectScan: false },
+    extra: { 'src/store.js': 'export const keep = 1\n' },
+  })
+  await inside(off, async () => {
+    await writeFile('src/store.js', suspect)
+    /** @type {string[]} */
+    const events = []
+    const result = await verifyPolicy({
+      policy: 'recovery-probe.policy.json',
+      base: 'main',
+      onEvent: (event) => events.push(event.type),
+    })
+    assert.equal(result.verdict, 'VERIFIED')
+    assert.equal(result.exitCode, 0)
+    const claim = byId(result)['suspects/changed-lines']
+    assert.deepEqual(
+      [claim.outcome, claim.reason, claim.execution.status, claim.waitingFor],
+      ['NOT_VERIFIED', 'TURNED_OFF_BY_POLICY', 'skipped', undefined],
+    )
+    assert.deepEqual(result.suspects, [])
+    assert.ok(!events.includes('scanning'), 'nothing was scanned')
+    assert.match(
+      result.headline,
+      /^Verified by .+\. The approved policy turns the suspect scan off\.$/,
+    )
+  })
+  const candidateOnly = await project({
+    checks: [covering],
+    extra: { 'src/store.js': 'export const keep = 1\n' },
+  })
+  await inside(candidateOnly, async () => {
+    const policy = JSON.parse(
+      await readFile('recovery-probe.policy.json', 'utf8'),
+    )
+    await writeFile(
+      'recovery-probe.policy.json',
+      JSON.stringify({ ...policy, suspectScan: false }),
+    )
+    await writeFile('src/store.js', suspect)
+    const claim = byId(await verify())['suspects/changed-lines']
+    assert.equal(claim.reason, 'SUSPECTS_ON_CHANGED_LINES')
+  })
+})
+
+test('a scan that cannot run says how the approved policy turns it off, and suspectScan takes only true or false', () => {
+  const { claim } = policyScan(
+    'main',
+    {
+      suspects: [],
+      ignored: [],
+      error:
+        'The suspect scanner reads code with TypeScript: npm install --save-dev typescript',
+    },
+    { source: 'policy', approved: true },
+  )
+  assert.deepEqual(
+    [claim.reason, claim.waitingFor],
+    ['FAILED_TO_START', 'evidence'],
+  )
+  assert.equal(
+    claim.gaps[0],
+    'FAILED_TO_START: The suspect scanner reads code with TypeScript: npm install --save-dev typescript. To verify without the scan, set "suspectScan": false in the policy and merge it into the base.',
+  )
+  const base = {
+    schema: 'recovery-probe/policy@1',
+    projectChecks: [{ id: 'x', command: ['node'], timeoutMs: 1000 }],
+  }
+  assert.equal(validatePolicy(base).suspectScan, true)
+  assert.equal(
+    validatePolicy({ ...base, suspectScan: false }).suspectScan,
+    false,
+  )
+  assert.throws(
+    () => validatePolicy({ ...base, suspectScan: 'no' }),
+    /suspectScan must be true or false/,
+  )
 })
