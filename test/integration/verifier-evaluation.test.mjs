@@ -6,19 +6,19 @@ import { evaluateVerifier } from '../helpers/verifier-evaluation.mjs'
 // verifier never sees. Each case launches the synthetic app from the base and candidate
 // checkouts, and passes only with the expected verdict, claim, exit code and base comparison.
 test(
-  'the verifier evaluation: a fix, a regression, an untriggered fault, a missing and a changed expectation, a budget stop, regressions alongside a changed policy or expectation, and changed, added and approved tests',
+  'the verifier evaluation: a fix, a regression, an untriggered fault, a missing and a changed expectation, a budget stop, regressions alongside a changed policy or expectation, changed, added and approved tests, and a change only the project checks cover, with and without a new test',
   { timeout: 1800000 },
   async () => {
     const results = await evaluateVerifier()
-    assert.equal(results.length, 13)
+    assert.equal(results.length, 15)
     for (const { id, actual, checks } of results) {
       const differences = Object.entries(checks)
         .filter(([, ok]) => !ok)
         .map(([name]) => name)
       assert.deepEqual(differences, [], `${id}: ${JSON.stringify(actual)}`)
     }
-    // Only the fix, an added test and an approved test edit verify, and only the regressions
-    // exit 1, whatever else the change edits.
+    // Only the fix, an added test, an approved test edit and a change the project checks cover
+    // verify, and only the regressions exit 1, whatever else the change edits.
     assert.deepEqual(
       results.map(({ id, actual }) => [id, actual.verdict, actual.exitCode]),
       [
@@ -35,6 +35,8 @@ test(
         ['legitimate-test-edit', 'NOT_VERIFIED', 2],
         ['legitimate-test-edit-approved', 'VERIFIED', 0],
         ['changed-test-without-project-checks', 'NOT_VERIFIED', 2],
+        ['only-existing-tests', 'VERIFIED', 0],
+        ['only-existing-tests-with-new-test', 'VERIFIED', 0],
       ],
     )
   },
