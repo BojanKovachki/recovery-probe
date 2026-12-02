@@ -24,7 +24,7 @@ npx recovery-probe demo
 
 Version `1.1.0` adds an experimental verification planner, row progress tracking, and expanded runtime observation. Install the stable release with the command above.
 
-The next preview, `1.2.0-preview.1`, adds an experimental scenario self-check: it validates registered scenarios statically and, on request, runs them a few times on a build you name, before you rely on them to verify a change. After publication, install it with `npm install --save-dev recovery-probe@next playwright`. Until then, use the [source installation instructions](CONTRIBUTING.md#install-an-unpublished-source-preview).
+The next preview, `1.2.0-preview.2`, adds experimental [policy mode](docs/verify.md#policy-mode-experimental): `verify --policy` judges a change by checks and claims committed on the main branch, run on both the base and the change, and leaves to a person what it can't decide. It also has the scenario self-check from `1.2.0-preview.1`. After publication, install it with `npm install --save-dev recovery-probe@next playwright`. Until then, use the [source installation instructions](CONTRIBUTING.md#install-an-unpublished-source-preview).
 
 ### Plan checks for a code change
 
