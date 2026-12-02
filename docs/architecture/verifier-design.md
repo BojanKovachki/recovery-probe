@@ -643,6 +643,8 @@ No migration is needed for existing plans, baselines or reports. Policy mode run
 
 The goal is to learn whether orchestrated verification reduces unsupported "done" claims and missed defects enough to justify its time and setup cost, on code anyone can rerun.
 
+The pilot ran on 30 November and 1 December 2026. Its result, "inconclusive: don't broaden yet", is in the [pilot report](../../evaluations/verifier-pilot/REPORT.md).
+
 ### Selection rules, fixed before any run
 
 - **Projects:** two (decision 7).
