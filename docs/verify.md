@@ -111,6 +111,7 @@ npx recovery-probe verify --policy recovery-probe.policy.json --base main
   | `TEST_CHANGED` | the approved command, running the candidate's changed tests | NOT_VERIFIED, exit 2, for the same reason |
 - **Hashes use committed bytes**, as Git would store them, so line-ending conversion never makes a file look changed.
 - **Coverage is strict.** A changed file that no claim covers, and that the base's `ignore` rules don't leave out, blocks VERIFIED and is listed in `coverage.uncovered`. A behavior claim covers its scenarios' `paths`, and a project check its `covers` and its inputs ([below](#project-checks)). A candidate's own rules are never used.
+- **What checked each file.** `coverage.files` lists every changed file with what checked it, in `checkedBy`: `behavior` with the claims that cover it, `project-checks` when only project checks cover it, through `covers` or inputs, `ignore`, or `uncovered`. `summary.md` lists the first 20, and `verify_change` returns them all.
 - **Base provenance.** `baseProvenance` records the commit, whether CI supplied it, and whether it's on the remote branch of the same name. A local base that isn't adds the run gap `BASE_NOT_ON_REMOTE`, which blocks VERIFIED. Even a base on the remote branch proves neither branch protection nor review.
 
 Exit codes keep their meaning: 1 only for a claim that failed with `NEW_FAILURE`, even when others are incomplete or the candidate changed the criteria; 0 when every claim is verified and nothing blocks the run; 2 otherwise. A timeout is never a regression.
@@ -138,7 +139,7 @@ Each code waits for one of them:
 
 `headline` says it in one sentence for an agent to repeat, and leads `summary.md`, the command's output and `verify_change`'s result:
 
-- "Verified: every claim passed, and nothing needs a person."
+- "Verified by claims `behavior/reconnect`, `behavior/base-path`." A VERIFIED headline says what it rests on: the behavior claims that cover the changed files, or "the project's existing tests only" when no claim covers a changed product file and the change adds no test ([below](#only-the-existing-tests)).
 - "Not done yet: waiting for a person to approve the edited test `test/a.test.mjs`. Everything else passed." It lists every decision, and up to three files for each.
 - "Not shown to work: `project/unit-tests` didn't fit in the budget." It names the first problem, a new failure before any other, and counts the rest.
 
@@ -156,9 +157,18 @@ A change that weakens a test can make a project check pass. So in policy mode th
 - **A changed or deleted test needs approval.** Every project check is then NOT_VERIFIED with `TEST_CHANGED`, because its command runs the candidate's tests, and the changed files are in `expectation.changedInputs`. The run is NOT_VERIFIED too, even without project checks, and its reasons list the files. A person approves the change by merging it into the base, as for any criterion. For example, merge the test edit first: the code change then verifies against it, and the check's comparison is `RESOLVED_FAILURE`.
 - **An added test only shows for review.** New tests can only strengthen verification, so they never block VERIFIED.
 - **Renames.** A renamed test is deleted at its old path and added at its new one.
-- **Review signals.** `reviewSignals` in `summary.json` lists `TEST_FILE_DELETED`, `TEST_FILE_CHANGED` and `TEST_FILE_ADDED`, each with its files. `summary.md` and the command's output show them.
+- **Review signals.** `reviewSignals` in `summary.json` lists `TEST_FILE_DELETED`, `TEST_FILE_CHANGED` and `TEST_FILE_ADDED`, each with its files, and `ONLY_EXISTING_TESTS` ([below](#only-the-existing-tests)). `summary.md` and the command's output show them.
 
 Only files that match `testFiles` count. Tests weakened from elsewhere, such as a runner configuration that skips them or a mock outside the test folders, go unnoticed unless a check names that file in `inputs`.
+
+### Only the existing tests
+
+A project check proves only what the project's tests already check. When a change edits product code that no behavior claim covers, VERIFIED can rest on tests that never look at the new behavior. In the verifier pilot, an incomplete fix in a folder left to the project checks passed them all and was VERIFIED.
+
+- **The signal.** A changed product file that only project checks cover gets the review signal `ONLY_EXISTING_TESTS`, with the files and this note: "Only the project's existing tests checked these files. If your change adds or changes behavior, add a test for it. Added tests never block."
+- **Product files** are source files the [suspect scan](suspects.md) reads that aren't tests, by `testFiles`, or a check's inputs, which are criteria. A deleted file, a lockfile or a stylesheet doesn't count.
+- **Only without a new test.** A change that adds or edits a test gets no signal; its headline says "Verified by the project checks, with the tests the change adds."
+- **A signal, not a blocker.** The verdict stays VERIFIED, and the headline says what it rests on: "Verified by the project's existing tests only: nothing new checks `src/hooks.js`."
 
 ### Each side's own app
 
@@ -252,7 +262,7 @@ In one process, such as the MCP server during an agent's session, a later verifi
 
 `recovery-probe verify --propose-checks` (or `proposeChecks` on `plan_verification`) reads the project's configuration and proposes `setup` and `projectChecks` with the evidence for each. It looks at `tsconfig.json`, ESLint configuration, `package.json` scripts that run a type checker, linter or test runner, test runner configuration, and lockfiles. It never runs anything. What it can't decide goes to a person: several test scripts, a script that chains commands, starts a server or sets variables, and lockfiles other than npm's. Copy what you approve into the policy; it counts once merged into the base.
 
-`npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through thirteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, and a changed test under a policy without project checks. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads, including what each unverified case waits for.
+`npm run eval:verifier` verifies changes to a synthetic app, with one behavior claim and a unit-test project check, through fifteen cases: a fix, a regression, a fault that never fires, a missing and a changed expectation, a budget stop, a regression made alongside an edit to the policy or to the expectation, a weakened test, an added test, an intended test edit before and after its approval, a changed test under a policy without project checks, and a change only the project checks cover, with and without a new test. It scores each against `test/fixtures/verifier-evaluation/expected.json`, which the verifier never reads, including what each unverified case waits for.
 
 A policy doesn't make a local run tamper-proof. Anyone with a shell can change the base locally or edit files the run reads. The stronger setup is verify in CI, with the base supplied by CI.
 
