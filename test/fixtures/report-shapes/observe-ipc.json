@@ -137,6 +137,7 @@
   "$.snapshot.channels.fixture:cache-read.errors",
   "$.snapshot.channels.fixture:cache-read.firstCompletedAt",
   "$.snapshot.channels.fixture:cache-read.firstReadAt",
+  "$.snapshot.channels.fixture:cache-read.firstReadOrder",
   "$.snapshot.channels.fixture:cache-read.lastCompletedAt",
   "$.snapshot.channels.fixture:cache-read.lastReadAt",
   "$.snapshot.channels.fixture:cache-read.lastSuccessAt",
@@ -158,5 +159,15 @@
   "$.status",
   "$.target",
   "$.timeline",
-  "$.transport"
+  "$.transport",
+  "$.window",
+  "$.window.initial",
+  "$.window.initial.diagnosis",
+  "$.window.initial.mechanism",
+  "$.window.initial.rendering",
+  "$.window.initial.visibility",
+  "$.window.initial.windowState",
+  "$.window.restoration",
+  "$.window.restoration.changed",
+  "$.window.restoration.restored"
 ]
