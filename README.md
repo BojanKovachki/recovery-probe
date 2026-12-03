@@ -137,7 +137,14 @@ Only test apps and accounts you're allowed to, and keep debugging ports on local
 
 The compatibility commitment covers documented, non-experimental package exports, CLI commands and options, exit codes, configuration fields, MCP tools and JSON report fields. Removing or renaming these interfaces, changing their types incompatibly, or changing their documented meaning requires a major version. Backward-compatible additions can ship in minor releases; fixes that restore documented behavior can ship in patch releases.
 
-Consumers should tolerate additional JSON fields. Exact terminal wording, HTML layout, timing measurements and heuristic findings are not fixed contracts. Internal files under `dist/` are not public imports; use the package's declared exports. Features explicitly labeled experimental, including Android WebView support and repair, may change in minor releases, with changes recorded in the changelog.
+Consumers should tolerate additional JSON fields. Exact terminal wording, HTML layout, timing measurements and heuristic findings are not fixed contracts. Internal files under `dist/` are not public imports; use the package's declared exports.
+
+Features explicitly labeled experimental may change in minor releases, with changes recorded in the changelog. They are:
+- policy mode: `verify --policy`, `--propose-checks` and `--setup-cache`, and `policy`, `base` and `budgetMs` on `verify_change`;
+- the planner: `plan` and `plan_verification`;
+- the scenario self-check: `self-check` and `self_check_scenarios`;
+- repair;
+- Android WebView support.
 
 ## Upgrading to 1.0
 

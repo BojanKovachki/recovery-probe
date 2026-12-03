@@ -7,6 +7,8 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
 ## Unreleased
 
 - On Windows, `verify` could end with `EPERM` after it ran every check, when a virus scanner still held a report open as verify moved the runs into place. A `--baseline` failed the same way and left no baseline. Discovery's progress files and verify's partial summaries could fail likewise when something read them as they were replaced. Each of these now waits out a briefly held file, as the setup cache already did.
+- The README lists every experimental feature, which the [1.x compatibility commitment](README.md#compatibility-in-1x) doesn't cover yet: policy mode, the planner, the scenario self-check, repair and Android WebView support.
+- The tests now pin the report fields added since 1.1.0, such as discovery's `estimate`, `page`, `screenCheck` and `failedReads`, so a later 1.x release can't drop one unnoticed.
 
 ## 1.2.0-preview.3 (2026-12-02)
 

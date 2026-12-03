@@ -282,6 +282,7 @@
   "$.snapshot.channels.fixture:invoke.errors",
   "$.snapshot.channels.fixture:invoke.firstCompletedAt",
   "$.snapshot.channels.fixture:invoke.firstReadAt",
+  "$.snapshot.channels.fixture:invoke.firstReadOrder",
   "$.snapshot.channels.fixture:invoke.lastCompletedAt",
   "$.snapshot.channels.fixture:invoke.lastReadAt",
   "$.snapshot.channels.fixture:invoke.lastSuccessAt",
@@ -345,5 +346,15 @@
   "$.targetMethods",
   "$.targetMethods[]",
   "$.timeline",
-  "$.transport"
+  "$.transport",
+  "$.window",
+  "$.window.initial",
+  "$.window.initial.diagnosis",
+  "$.window.initial.mechanism",
+  "$.window.initial.rendering",
+  "$.window.initial.visibility",
+  "$.window.initial.windowState",
+  "$.window.restoration",
+  "$.window.restoration.changed",
+  "$.window.restoration.restored"
 ]
