@@ -4,6 +4,10 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
+## Unreleased
+
+- On Windows, `verify` could end with `EPERM` after it ran every check, when a virus scanner still held a report open as verify moved the runs into place. A `--baseline` failed the same way and left no baseline. Discovery's progress files and verify's partial summaries could fail likewise when something read them as they were replaced. Each of these now waits out a briefly held file, as the setup cache already did.
+
 ## 1.2.0-preview.3 (2026-12-02)
 
 - Policy mode, still experimental, acts on three findings of the [verifier pilot](evaluations/verifier-pilot/REPORT.md): a result that isn't VERIFIED now says what it waits for, a VERIFIED says what it rests on, and ignore comments are criteria. The entries below say what changed.
