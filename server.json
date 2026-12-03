@@ -6,12 +6,12 @@
     "url": "https://github.com/BojanKovachki/recovery-probe",
     "source": "github"
   },
-  "version": "1.2.0-preview.3",
+  "version": "1.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "recovery-probe",
-      "version": "1.2.0-preview.3",
+      "version": "1.2.0",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {

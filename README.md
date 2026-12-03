@@ -22,13 +22,7 @@ npx playwright install chromium
 npx recovery-probe demo
 ```
 
-Version `1.1.0` adds an experimental verification planner, row progress tracking, and expanded runtime observation. Install the stable release with the command above.
-
-The next preview, `1.2.0-preview.3`, builds on experimental [policy mode](docs/verify.md#policy-mode-experimental) from `1.2.0-preview.2`. `verify --policy` judges a change by checks and claims committed on the main branch, run on both the base and the change, and leaves to a person what it can't decide. A result now also says:
-- whether it waits for a person or isn't shown to work;
-- what a VERIFIED rests on.
-
-Ignore comments now count in policy mode only once they're merged. The preview also has the scenario self-check from `1.2.0-preview.1`. After publication, install it with `npm install --save-dev recovery-probe@next playwright`. Until then, use the [source installation instructions](CONTRIBUTING.md#install-an-unpublished-source-preview).
+Version `1.2.0` adds time limits and partial results for `discover`, checks that can be stopped completely, and claims in `verify`'s report. It also adds experimental [policy mode](docs/verify.md#policy-mode-experimental) and the scenario self-check. Install the stable release with the command above. If you run `discover` in CI, read the [upgrade notes](CHANGELOG.md#120-2026-12-03) first.
 
 ### Plan checks for a code change
 

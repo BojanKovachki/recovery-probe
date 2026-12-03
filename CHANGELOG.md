@@ -4,11 +4,17 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
-## Unreleased
+## 1.2.0 (2026-12-03)
 
+- Stable release of the 1.2 preview series. It adds claims and partial results in `verify`'s report; time limits, progress and partial results for `discover`; checks that can be stopped completely; and `reads --inspector`. It also adds experimental policy mode and the scenario self-check. Policy mode, the self-check, the planner and repair remain experimental. The preview sections below have the details.
+- **Upgrading from 1.1.0**:
+  - **`discover` runs longer.** It ends with an experiment that fails every read of the target, and starts with a check that the screen shows the read. With the defaults, a run takes at least 29 reloads, and it prints its worst case when it starts. `maxDurationMs` limits a run.
+  - **`discover` can stop with `FAULT_NOT_VISIBLE`.** A screen that looks the same when every read fails can't show any fault, so the run stops there and exits with 2. 1.1.0 reported every fault as `RECOVERED` and exited with 0. Open the screen that uses the read, with data on it.
+  - **Stopping works differently on Linux and macOS.** Each check runs in its own process group, so Ctrl+C reaches only the command that started it. `verify`, `self-check` and the MCP server stop their checks completely, cleanup included.
+  - **`verify` keeps runs until the next ones finish.** It replaces a side's earlier runs only once all its new runs have finished, and writes `verification.partial.json` while it runs.
 - On Windows, `verify` could end with `EPERM` after it ran every check, when a virus scanner still held a report open as verify moved the runs into place. A `--baseline` failed the same way and left no baseline. Discovery's progress files and verify's partial summaries could fail likewise when something read them as they were replaced. Each of these now waits out a briefly held file, as the setup cache already did.
 - The README lists every experimental feature, which the [1.x compatibility commitment](README.md#compatibility-in-1x) doesn't cover yet: policy mode, the planner, the scenario self-check, repair and Android WebView support.
-- The tests now pin the report fields added since 1.1.0, such as discovery's `estimate`, `page`, `screenCheck` and `failedReads`, so a later 1.x release can't drop one unnoticed.
+- The tests now pin the report fields added since 1.1.0, such as discovery's `estimate`, `page` and `screenCheck` and the IPC hook's `firstReadOrder`, so a later 1.x release can't drop one unnoticed.
 
 ## 1.2.0-preview.3 (2026-12-02)
 
