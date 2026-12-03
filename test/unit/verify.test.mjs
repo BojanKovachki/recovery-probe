@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { goldenSequence, OLD_FIELDS } from '../helpers/verify-golden.mjs'
@@ -399,5 +399,35 @@ test('plan mode still honors every ignore comment, and only lists the ones the c
         .reviewSignals,
       result.reviewSignals,
     )
+  })
+})
+
+test("a verification waits out a check's report held open when its run ends, as a virus scanner does on Windows", async () => {
+  const root = await repo()
+  await inside(root, async () => {
+    const out = join(root, '.recovery-probe', 'verify')
+    // Like runner(), but something still reads each report for a moment after its run.
+    const holding = () => async (/** @type {string[]} */ args) => {
+      const folder = args[args.indexOf('--out') + 1]
+      await mkdir(folder, { recursive: true })
+      const report = join(folder, 'report.json')
+      await writeFile(report, action([['FEEDBACK_SHOWN', 'observation']]))
+      const held = await open(report, 'r')
+      setTimeout(() => void held.close(), 300)
+      return { exitCode: 0, output: 'checked\n' }
+    }
+    await recordBaseline({
+      plan: plan(),
+      directory: out,
+      runCommand: holding(),
+    })
+    const result = await verifyChange({
+      plan: plan(),
+      directory: out,
+      runCommand: holding(),
+    })
+    assert.equal(result.verdict, 'VERIFIED', result.reasons.join('; '))
+    assert.ok(existsSync(join(out, 'after', 'add', 'run-1', 'report.json')))
+    assert.ok(!existsSync(join(out, 'after.next')))
   })
 })

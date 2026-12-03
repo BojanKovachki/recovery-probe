@@ -1,5 +1,6 @@
-import { mkdir, mkdtemp, rename, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { renameRetrying } from '../core/rename.mjs'
 
 /**
  * A new private folder for one run's report: `out`, which must not exist yet,
@@ -26,5 +27,5 @@ export async function reportFolder(
 /** Writes next to `file`, then renames over it, so a reader never sees half a file. */
 export async function writeAtomically(file: string, content: string) {
   await writeFile(`${file}.tmp`, content, { mode: 0o600 })
-  await rename(`${file}.tmp`, file)
+  await renameRetrying(`${file}.tmp`, file)
 }

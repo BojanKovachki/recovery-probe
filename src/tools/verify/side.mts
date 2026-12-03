@@ -1,5 +1,6 @@
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
+import { renameRetrying } from '../../core/rename.mjs'
 import type { VerifyCheck, VerifyPlan } from '../verify-plan.mjs'
 import {
   runCheck,
@@ -58,7 +59,7 @@ export async function runSide(
 ): Promise<Map<string, CheckResult[]>> {
   const final = join(folderOf(options), side)
   const next = `${final}.next`
-  await rm(next, { recursive: true, force: true })
+  await rm(next, { recursive: true, force: true, maxRetries: 5 })
   await mkdir(next, { recursive: true, mode: 0o700 })
   const emit = options.onEvent ?? (() => {})
   const { signal } = options
@@ -84,8 +85,8 @@ export async function runSide(
     results.set(check.name, runs)
   }
   stopIfAborted(side, signal)
-  await rm(final, { recursive: true, force: true })
-  await rename(next, final)
+  await rm(final, { recursive: true, force: true, maxRetries: 5 })
+  await renameRetrying(next, final)
   const moved = (path: string) => join(final, relative(next, path))
   for (const runs of results.values())
     for (const run of runs) {

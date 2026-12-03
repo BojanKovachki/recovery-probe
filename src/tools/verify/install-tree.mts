@@ -4,12 +4,12 @@ import {
   mkdir,
   readdir,
   readlink,
-  rename,
   rm,
   stat,
   symlink,
 } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { renameRetrying } from '../../core/rename.mjs'
 import { git } from '../repair/workspace.mjs'
 
 /** A folder, a file with its size and whether it can run, or a link and where inside the checkout it points. */
@@ -133,10 +133,6 @@ export async function makeLinks(entries: Entry[], root: string) {
   }
 }
 
-/** Errors Windows gives while something, such as a virus scanner, briefly holds a file open. */
-const TRANSIENT = new Set(['EPERM', 'EACCES', 'EBUSY'])
-const RENAME_ATTEMPTS = 10
-
 export const exists = (path: string) =>
   stat(path).then(
     () => true,
@@ -144,19 +140,8 @@ export const exists = (path: string) =>
   )
 
 /** Renames `from` to `to`, waiting out a briefly held file; false when `to` exists and wasn't replaced. */
-export async function renameInto(from: string, to: string) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(from, to)
-      return true
-    } catch (error) {
-      if (await exists(to)) return false
-      const { code } = error as NodeJS.ErrnoException
-      if (!TRANSIENT.has(code ?? '') || attempt === RENAME_ATTEMPTS) throw error
-      await new Promise((done) => setTimeout(done, 100 * attempt))
-    }
-  }
-}
+export const renameInto = (from: string, to: string) =>
+  renameRetrying(from, to, () => exists(to))
 
 /** Removes `paths` from `checkout`; a link goes, never what it points to. */
 export const removeAll = (checkout: string, paths: string[]) =>
