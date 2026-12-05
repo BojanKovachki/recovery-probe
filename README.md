@@ -9,6 +9,7 @@ A failed request should not silently turn a populated screen into “No items fo
 [![CI](https://github.com/BojanKovachki/recovery-probe/actions/workflows/validate.yml/badge.svg)](https://github.com/BojanKovachki/recovery-probe/actions/workflows/validate.yml)
 [![npm](https://img.shields.io/npm/v/recovery-probe.svg)](https://www.npmjs.com/package/recovery-probe)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![BojanKovachki/recovery-probe MCP server](https://glama.ai/mcp/servers/BojanKovachki/recovery-probe/badges/score.svg)](https://glama.ai/mcp/servers/BojanKovachki/recovery-probe)
 
 ![Recovery Probe catches a broken retry flow and passes the fixed one](docs/demo.svg)
 
