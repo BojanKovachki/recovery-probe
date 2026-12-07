@@ -1,7 +1,7 @@
 // The public types of recovery-probe/net. They stay free of Node types, so a
 // consumer can type-check against them without @types/node.
 
-export type NetworkFault = 'refuse' | 'reset' | 'stall' | 'delay'
+export type NetworkFault = 'refuse' | 'reset' | 'stall' | 'delay' | 'throttle'
 
 export interface NetworkFaultRule {
   /** A host name, `*.example.com` for its subdomains, or `*` for every host. */
@@ -9,6 +9,11 @@ export interface NetworkFaultRule {
   fault: NetworkFault
   /** For `delay`: how long a connection waits before it goes through. */
   delayMs?: number
+  /**
+   * For `throttle`: the bytes each direction carries a second, shared by every
+   * connection the rule throttles, as on one slow link.
+   */
+  bytesPerSecond?: number
   /** How many connections to fault; every matching one when left out. */
   count?: number
   /** When the rule applies, in milliseconds after it is armed. */
