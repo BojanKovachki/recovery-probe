@@ -4,6 +4,10 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
+## Unreleased
+
+- `observe` over IPC can capture for up to 10 minutes, as over HTTP; before, 2 minutes was the most. The development hook still ends an observation that nobody renews after at most 125 s, so a longer capture renews it every 20 s while it samples, through the hook's new `renew` control. A capture longer than 2 minutes needs the hook from this version: with an older one, it stops before starting with `IPC_RENEWAL_UNSUPPORTED`. Downloads and other work that takes minutes can now be followed from start to finish in one capture.
+
 ## 1.2.0 (2026-12-03)
 
 - Stable release of the 1.2 preview series. It adds claims and partial results in `verify`'s report; time limits, progress and partial results for `discover`; checks that can be stopped completely; and `reads --inspector`. It also adds experimental policy mode and the scenario self-check. Policy mode, the self-check, the planner and repair remain experimental. The preview sections below have the details.

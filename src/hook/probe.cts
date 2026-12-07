@@ -2,6 +2,7 @@ import { injectedResult, trackCall } from './calls.cjs'
 import {
   checkInstall,
   checkPlan,
+  checkRenewal,
   withPlanDefaults,
   type InstallOptions,
 } from './checks.cjs'
@@ -97,6 +98,7 @@ class ProbeHook {
       snapshot: () => this.snapshot(),
       ...this.#windows,
       reset: (id) => this.reset(id),
+      renew: (options) => this.renew(options),
       dispose: () => this.dispose(),
     }
     return Object.freeze(controls)
@@ -168,6 +170,20 @@ class ProbeHook {
     if (id !== undefined && this.#state && id !== this.#state.id)
       throw new Error('Stale run ID')
     this.#disarm()
+    return this.snapshot()
+  }
+
+  /** Keeps the observation `id` owns for `ttlMs` more, so a client that stays can observe longer. */
+  renew(options: unknown) {
+    const { id, ttlMs } = checkRenewal(options)
+    this.snapshot() // An expired lease is over, not renewed.
+    const state = this.#state
+    if (!state?.observingUntil || state.id !== id)
+      throw new Error('Stale run ID')
+    state.observingUntil = Date.now() + ttlMs
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => this.#disarm(), ttlMs)
+    this.#timer.unref?.()
     return this.snapshot()
   }
 

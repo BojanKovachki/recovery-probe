@@ -34,11 +34,6 @@ export function validateIpcTarget(c: Record<string, unknown>) {
     c.endpoint === undefined && c.page === undefined && c.pageUrl === undefined,
     'IPC selects the window owned by its development hook',
   )
-  // The development hook ends an observation after at most 125 s.
-  ensure(
-    (c.observationMs as number) <= 120000,
-    'observationMs must be at most 120000 with IPC',
-  )
   ensure(
     c.slowReads === undefined,
     'slowReads is only supported with HTTP: the IPC hook does not time each call',

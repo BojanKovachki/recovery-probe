@@ -258,6 +258,7 @@ export interface IpcIdentity {
         pushes: boolean;
         faultDelay: true;
         faultSkip: true;
+        renewal?: true;
     };
 }
 
@@ -293,6 +294,10 @@ export interface IpcProbe {
         previous: boolean;
     };
     reset(id?: string): IpcSnapshot | null;
+    renew(options: {
+        id: string;
+        ttlMs: number;
+    }): IpcSnapshot | null;
     dispose(): void;
 }
 
@@ -380,6 +385,7 @@ export interface IpcInspector {
     call(method: 'begin', options: Parameters<IpcProbe['begin']>[0]): Promise<IpcSnapshot>;
     call(method: 'snapshot'): Promise<IpcSnapshot | null>;
     call(method: 'reset', id?: string): Promise<IpcSnapshot | null>;
+    call(method: 'renew', options: Parameters<IpcProbe['renew']>[0]): Promise<IpcSnapshot | null>;
     call(method: 'windowState'): Promise<{
         minimized: boolean;
     }>;
@@ -514,6 +520,7 @@ const CONTROLS: readonly [
     "begin",
     "snapshot",
     "reset",
+    "renew",
     "windowState",
     "setWindowMinimized",
     "setBackgroundThrottling"
