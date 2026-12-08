@@ -40,6 +40,7 @@ export function identityOf(
       pushes: pushChannels.size > 0,
       faultDelay: true,
       faultSkip: true,
+      renewal: true,
     },
   }
 }

@@ -131,6 +131,99 @@ test('delays a connection before it goes through', async () => {
   )
 })
 
+// A host that sends a fixed body as soon as a client connects, so a test can time
+// how long the body takes to come through.
+const BODY_BYTES = 64 * 1024
+async function withSender(run) {
+  const sender = net.createServer((socket) => {
+    socket.on('error', () => {})
+    socket.end(Buffer.alloc(BODY_BYTES, 1))
+  })
+  try {
+    await run(await listen(sender))
+  } finally {
+    sender.close()
+  }
+}
+
+/** Resolves with how many bytes came through and after how long. */
+async function receive(socket) {
+  const started = Date.now()
+  let bytes = 0
+  socket.on('data', (data) => (bytes += data.length))
+  await once(socket, 'end')
+  return { bytes, ms: Date.now() - started }
+}
+
+test('throttles a connection to its bytes a second', async () => {
+  await withSender(async (port) => {
+    await withProxy(
+      [{ host: '127.0.0.1', fault: 'throttle', bytesPerSecond: 128 * 1024 }],
+      async (proxy) => {
+        const { status, socket } = await tunnel(proxy, '127.0.0.1', port)
+        assert.equal(status, 200)
+        const { bytes, ms } = await receive(socket)
+        assert.equal(bytes, BODY_BYTES)
+        assert.ok(ms >= 450, `came through in ${ms} ms`)
+        assert.equal(proxy.events()[0].outcome, 'throttle')
+      },
+    )
+  })
+})
+
+// A slow link is slow for everything on it, however many connections share it.
+test('connections a rule throttles share its bytes a second', async () => {
+  await withSender(async (port) => {
+    await withProxy(
+      [{ host: '127.0.0.1', fault: 'throttle', bytesPerSecond: 128 * 1024 }],
+      async (proxy) => {
+        const tunnels = await Promise.all([
+          tunnel(proxy, '127.0.0.1', port),
+          tunnel(proxy, '127.0.0.1', port),
+        ])
+        const received = await Promise.all(
+          tunnels.map(({ socket }) => receive(socket)),
+        )
+        const slowest = Math.max(...received.map(({ ms }) => ms))
+        assert.ok(slowest >= 900, `both came through in ${slowest} ms`)
+      },
+    )
+  })
+})
+
+test('a throttled connection slows what the client sends too, and ends after it', async () => {
+  await withProxy(
+    [{ host: '127.0.0.1', fault: 'throttle', bytesPerSecond: 64 * 1024 }],
+    async (proxy) => {
+      const { socket } = await tunnel(proxy)
+      const receiving = receive(socket)
+      // Half a second up to the echo server, which sends each piece back as it arrives.
+      socket.end(Buffer.alloc(32 * 1024, 1))
+      const { bytes, ms } = await receiving
+      assert.equal(bytes, 32 * 1024)
+      assert.ok(ms >= 450, `came back in ${ms} ms`)
+    },
+  )
+})
+
+test('a throttled connection goes back to full speed once the rule ends', async () => {
+  await withSender(async (port) => {
+    await withProxy(
+      [{ host: '127.0.0.1', fault: 'throttle', bytesPerSecond: 8 * 1024 }],
+      async (proxy) => {
+        const { socket } = await tunnel(proxy, '127.0.0.1', port)
+        const receiving = receive(socket)
+        await delay(300)
+        proxy.disarm()
+        // Eight seconds at the throttled rate; what is left comes at once.
+        const { bytes, ms } = await receiving
+        assert.equal(bytes, BODY_BYTES)
+        assert.ok(ms < 4_000, `came through in ${ms} ms`)
+      },
+    )
+  })
+})
+
 test('faults only as many connections as its count', async () => {
   await withProxy(
     [{ host: '127.0.0.1', fault: 'refuse', count: 1 }],
@@ -242,6 +335,9 @@ test('rejects rules it cannot apply', () => {
     [{ fault: 'refuse' }],
     [{ host: 'a.test', fault: 'drop' }],
     [{ host: 'a.test', fault: 'delay' }],
+    [{ host: 'a.test', fault: 'throttle' }],
+    [{ host: 'a.test', fault: 'throttle', bytesPerSecond: 0 }],
+    [{ host: 'a.test', fault: 'throttle', bytesPerSecond: 1.5 }],
     [{ host: 'a.test', fault: 'refuse', count: 0 }],
     [{ host: 'a.test', fault: 'refuse', fromMs: -1 }],
     [{ host: 'a.test', fault: 'refuse', fromMs: 500, untilMs: 500 }],

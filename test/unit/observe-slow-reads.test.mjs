@@ -41,7 +41,7 @@ test('slowReads config: defaults, bridge id key and limits', () => {
     assert.throws(() => observationConfig(http(input)), message)
 })
 
-test('slowReads config: HTTP only, and IPC keeps the hook’s 120 s limit', () => {
+test('slowReads config: HTTP only, and IPC observes as long as HTTP', () => {
   const ipc = {
     transport: 'ipc',
     channel: 'app:read',
@@ -53,12 +53,12 @@ test('slowReads config: HTTP only, and IPC keeps the hook’s 120 s limit', () =
     /slowReads is only supported with HTTP/,
   )
   assert.throws(
-    () => observationConfig({ ...ipc, observationMs: 120001 }),
-    /at most 120000 with IPC/,
+    () => observationConfig({ ...ipc, observationMs: 600001 }),
+    /observationMs must be 500–600000/,
   )
   assert.equal(
-    observationConfig({ ...ipc, observationMs: 120000 }).observationMs,
-    120000,
+    observationConfig({ ...ipc, observationMs: 600000 }).observationMs,
+    600000,
   )
 })
 

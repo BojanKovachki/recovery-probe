@@ -88,6 +88,8 @@ export interface IpcIdentity {
     pushes: boolean
     faultDelay: true
     faultSkip: true
+    /** The hook takes `renew`, so an observation can outlast one lease. Older hooks leave it out. */
+    renewal?: true
   }
 }
 export interface IpcProbe {
@@ -119,6 +121,8 @@ export interface IpcProbe {
     previous: boolean
   }
   reset(id?: string): IpcSnapshot | null
+  /** Keeps the observation `id` owns for `ttlMs` (at most 125000) more. */
+  renew(options: { id: string; ttlMs: number }): IpcSnapshot | null
   dispose(): void
 }
 

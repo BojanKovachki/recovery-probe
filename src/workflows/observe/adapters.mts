@@ -46,7 +46,23 @@ function requireObservationSupport(
     throw Error(
       'IPC_PUSHES_UNSUPPORTED: list dataEvents.channel in the development hook pushChannels',
     )
+  if (outlastsOneLease(config) && !capabilities.renewal)
+    throw Error(
+      'IPC_RENEWAL_UNSUPPORTED: restart the development app with the new hook to observe for longer than 120 s',
+    )
 }
+
+// The hook ends an observation after at most 125 s unless its client renews it. A
+// longer capture holds a shorter lease and renews it while it samples, so the
+// observation still ends soon after a client that disappears.
+const ONE_LEASE_MS = 125_000
+const RENEWED_LEASE_MS = 60_000
+const RENEW_EVERY_MS = 20_000
+
+const leaseFor = (config: ObservationConfig) => config.observationMs + 5000
+
+const outlastsOneLease = (config: ObservationConfig) =>
+  leaseFor(config) > ONE_LEASE_MS
 
 function hookMetadata(
   identity: IpcIdentity,
@@ -75,7 +91,9 @@ export function ipcObservationAdapter(
   senderId: number,
 ): ObservationAdapter {
   let id: string | undefined,
-    metadata: ObservationMetadata['ipcHook'] = null
+    metadata: ObservationMetadata['ipcHook'] = null,
+    renewedAt = 0
+  const renews = outlastsOneLease(config)
   return {
     metadata: () => metadata,
     async start() {
@@ -91,10 +109,15 @@ export function ipcObservationAdapter(
         id,
         channel: config.channel!,
         observation: true,
-        ttlMs: config.observationMs + 5000,
+        ttlMs: renews ? RENEWED_LEASE_MS : leaseFor(config),
       })
+      renewedAt = Date.now()
     },
     async snapshot() {
+      if (renews && id && Date.now() - renewedAt >= RENEW_EVERY_MS) {
+        await control.call('renew', { id, ttlMs: RENEWED_LEASE_MS })
+        renewedAt = Date.now()
+      }
       const s = await control.call('snapshot')
       if (!stillObserving(s, id, senderId))
         throw Error('IPC_OBSERVATION_COVERAGE_LOST')

@@ -115,10 +115,10 @@ If nothing matches, `withFault` throws `FAULT_NOT_TRIGGERED` instead of passing.
 
 - Web apps in Chromium, either launched by Recovery Probe or attached through a local debugging port.
 - Electron apps, over HTTP in the renderer or over IPC with the hook.
-- Native HTTPS clients that use `HTTPS_PROXY`, such as an SDK in the main process. Only whole connections can fail there.
+- Native HTTPS clients that use `HTTPS_PROXY`, such as an SDK in the main process. Only whole connections can fail or slow down there.
 - Android WebViews, experimental.
 
-It doesn't simulate a whole device going offline, WebSocket drops, token expiry, sleep or slow networks.
+It doesn't simulate a whole device going offline, WebSocket drops, token expiry, sleep or a slow network for the page itself.
 
 ## Privacy
 

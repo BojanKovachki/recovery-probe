@@ -1,13 +1,22 @@
 import { performance } from 'node:perf_hooks'
 import { ensure, isNonEmptyString } from '../../core/validate.mjs'
+import { slowLink, type SlowLink } from './throttle.mjs'
 import type { NetworkFaultRule, NetworkRuleSummary } from './types.mjs'
 
 export interface ArmedRule extends NetworkFaultRule {
   matching: number
   applied: number
+  /** For `throttle`: the link every connection the rule throttles shares. */
+  link?: SlowLink
 }
 
-const FAULTS = new Set<unknown>(['refuse', 'reset', 'stall', 'delay'])
+const FAULTS = new Set<unknown>([
+  'refuse',
+  'reset',
+  'stall',
+  'delay',
+  'throttle',
+])
 
 const isWholeNumber = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) >= 0
@@ -33,10 +42,18 @@ function validateRule(rule: NetworkFaultRule, where: string) {
   const check = (condition: boolean, problem: string) =>
     ensure(condition, `${where}.${problem}`, TypeError)
   check(isNonEmptyString(rule?.host), 'host must be a host name')
-  check(FAULTS.has(rule.fault), 'fault must be refuse, reset, stall or delay')
+  check(
+    FAULTS.has(rule.fault),
+    'fault must be refuse, reset, stall, delay or throttle',
+  )
   check(
     rule.fault !== 'delay' || isWholeNumber(rule.delayMs),
     'delayMs must be a whole number of milliseconds',
+  )
+  check(
+    rule.fault !== 'throttle' ||
+      (isWholeNumber(rule.bytesPerSecond) && rule.bytesPerSecond > 0),
+    'bytesPerSecond must be a positive integer',
   )
   check(
     rule.count === undefined || (isWholeNumber(rule.count) && rule.count > 0),
@@ -62,10 +79,26 @@ export class ArmedRules {
 
   /** Replaces the rules; their windows start now. */
   arm(rules: NetworkFaultRule[]): { rules: ArmedRule[]; armedAt: number } {
-    this.#rules = rules.map((rule) => ({ ...rule, matching: 0, applied: 0 }))
+    this.#rules = rules.map((rule) => {
+      const armed: ArmedRule = { ...rule, matching: 0, applied: 0 }
+      if (rule.fault === 'throttle')
+        armed.link = slowLink(rule.bytesPerSecond as number, () =>
+          this.#inEffect(armed),
+        )
+      return armed
+    })
     this.#armedAt = performance.now()
     this.#active = true
     return { rules: this.#rules, armedAt: this.#armedAt }
+  }
+
+  /** Whether `rule` still holds the connections it faulted: armed, current and in its window. */
+  #inEffect(rule: ArmedRule): boolean {
+    return (
+      this.#active &&
+      this.#rules.includes(rule) &&
+      inWindow(rule, performance.now() - this.#armedAt)
+    )
   }
 
   disarm() {
@@ -104,7 +137,9 @@ export class ArmedRules {
   }
 }
 
-const appliesAt = (rule: ArmedRule, host: string, elapsed: number) =>
-  hostMatches(rule.host, host) &&
+const inWindow = (rule: ArmedRule, elapsed: number) =>
   elapsed >= (rule.fromMs ?? 0) &&
   (rule.untilMs === undefined || elapsed < rule.untilMs)
+
+const appliesAt = (rule: ArmedRule, host: string, elapsed: number) =>
+  hostMatches(rule.host, host) && inWindow(rule, elapsed)

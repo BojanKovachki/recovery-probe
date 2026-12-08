@@ -167,7 +167,20 @@ function checkFault({
     'skip must be 0–9 and needs a fault',
   )
   ensure(
-    isIntegerIn(ttlMs, 100, observation ? 125000 : 60000),
+    isIntegerIn(ttlMs, 100, observation ? OBSERVATION_LEASE_MS : 60000),
     'ttlMs exceeds the supported bounds',
   )
+}
+
+/** The longest an observation lasts without its client renewing it. */
+export const OBSERVATION_LEASE_MS = 125000
+
+export function checkRenewal(options: unknown): { id: string; ttlMs: number } {
+  const { id, ttlMs } = (options ?? {}) as Record<string, unknown>
+  ensure(typeof id === 'string' && id !== '', 'id is required')
+  ensure(
+    isIntegerIn(ttlMs, 100, OBSERVATION_LEASE_MS),
+    'ttlMs exceeds the supported bounds',
+  )
+  return { id, ttlMs: ttlMs as number }
 }
