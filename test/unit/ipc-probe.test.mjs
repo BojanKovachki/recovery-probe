@@ -131,6 +131,27 @@ test('atomic one-shot consumption, stale IDs, TTL, null shape and transparent di
   assert.equal(f.ipc.handle, f.original)
   assert.equal(await f.handlers.get('read')(f.event), 'real')
 })
+// A capture longer than one lease keeps its observation by renewing it; a client
+// that disappears stops renewing, and the observation ends with the last lease.
+test('renewing keeps only the owner’s observation, and an expired one is over', async () => {
+  const f = fixture()
+  assert.equal(f.probe.identify().capabilities.renewal, true)
+  f.probe.begin({ id: 'long', channel: 'read', observation: true, ttlMs: 150 })
+  assert.throws(() => f.probe.renew({ id: 'other', ttlMs: 150 }), /Stale/)
+  assert.throws(
+    () => f.probe.renew({ id: 'long', ttlMs: 125001 }),
+    /supported bounds/,
+  )
+  await new Promise((r) => setTimeout(r, 100))
+  f.probe.renew({ id: 'long', ttlMs: 150 })
+  await new Promise((r) => setTimeout(r, 100))
+  // Past the first lease, still observing on the renewed one.
+  assert.notEqual(f.probe.snapshot().observingUntil, null)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(f.probe.snapshot().observingUntil, null)
+  assert.throws(() => f.probe.renew({ id: 'long', ttlMs: 150 }), /Stale/)
+})
+
 test('pending calls cannot contaminate a later run and invalid configuration fails closed', async () => {
   /** @type {(value: string) => void} */
   let resolve

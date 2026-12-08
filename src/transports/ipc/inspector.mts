@@ -15,6 +15,10 @@ export interface IpcInspector {
   ): Promise<IpcSnapshot>
   call(method: 'snapshot'): Promise<IpcSnapshot | null>
   call(method: 'reset', id?: string): Promise<IpcSnapshot | null>
+  call(
+    method: 'renew',
+    options: Parameters<IpcProbe['renew']>[0],
+  ): Promise<IpcSnapshot | null>
   call(method: 'windowState'): Promise<{ minimized: boolean }>
   call(
     method: 'setWindowMinimized',
@@ -47,6 +51,7 @@ const CONTROLS = [
   'begin',
   'snapshot',
   'reset',
+  'renew',
   'windowState',
   'setWindowMinimized',
   'setBackgroundThrottling',

@@ -120,7 +120,7 @@ The checker:
 4. Requires exactly one injection, a later successful real target call, successful dependencies and the same visible content expectation. Extra target calls are inconclusive because unrelated refetches could resemble recovery.
 5. Resets the plan in `finally`, checks that it is disarmed, and performs a fresh healthy reload as cleanup. Cleanup never promotes an earlier failure to a pass.
 
-The global main-process control exposes `identify()`, `begin(...)`, `snapshot()`, `reset(id)` and `dispose()` for local diagnostic use. Run IDs cannot be reused; a stale reset cannot disarm a newer run. Faults expire without CLI cleanup, and pending real calls block a new run rather than contaminate its observations.
+The global main-process control exposes `identify()`, `begin(...)`, `snapshot()`, `reset(id)`, `renew({ id, ttlMs })` and `dispose()` for local diagnostic use. Run IDs cannot be reused; a stale reset cannot disarm a newer run, and only the run that owns an observation can renew it, by at most 125 s at a time. Faults expire without CLI cleanup, and pending real calls block a new run rather than contaminate its observations.
 
 ## Result boundaries
 

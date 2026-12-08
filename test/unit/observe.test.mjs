@@ -246,6 +246,58 @@ test('observation rejects faults and expires its lease; unsupported hooks fail b
   assert.deepEqual(calls, ['identify'])
 })
 
+test('a capture longer than one lease renews it while it samples, and needs a hook that can', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  const f = fixture()
+  const calls = []
+  /** @type {IpcInspector} */
+  const control = fake({
+    async call(method, arg) {
+      calls.push({ method, arg })
+      return f.control.call(method, arg)
+    },
+  })
+  const long = fake({ channel: 'fixture:read', observationMs: 300000 })
+  const a = ipcObservationAdapter(control, long, 1)
+  await a.start()
+  assert.equal(calls.find((x) => x.method === 'begin').arg.ttlMs, 60000)
+  await a.snapshot()
+  t.mock.timers.tick(20000)
+  await a.snapshot()
+  t.mock.timers.tick(50000)
+  // Past the first lease, the capture still observes.
+  assert.ok(/** @type {IpcSnapshot} */ (await a.snapshot()).observingUntil)
+  const renewals = calls.filter((x) => x.method === 'renew')
+  assert.equal(renewals.length, 2)
+  assert.deepEqual(Object.keys(renewals[0].arg).sort(), ['id', 'ttlMs'])
+  await a.stop()
+
+  // A short capture keeps one lease, as before, which ends on time.
+  calls.length = 0
+  const short = ipcObservationAdapter(control, c, 1)
+  await short.start()
+  t.mock.timers.tick(20000)
+  await assert.rejects(async () => short.snapshot(), /COVERAGE_LOST/)
+  await short.stop()
+  assert.equal(calls.filter((x) => x.method === 'renew').length, 0)
+
+  const old = ipcObservationAdapter(
+    fake({
+      async call(method) {
+        if (method !== 'identify') throw Error(`${method} must not be called`)
+        const identity = f.probe.identify()
+        return {
+          ...identity,
+          capabilities: { ...identity.capabilities, renewal: undefined },
+        }
+      },
+    }),
+    long,
+    1,
+  )
+  await assert.rejects(old.start(), /IPC_RENEWAL_UNSUPPORTED/)
+})
+
 test(
   'an unresponsive renderer does not trap observation or prevent owned cleanup',
   { timeout: 10000 },
