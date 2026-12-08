@@ -10,6 +10,7 @@ import {
   ProgressTracker,
   type ProgressWentBackFinding,
 } from './progress.mjs'
+import { ReopenTracker, type RowReopenedFinding } from './reopened.mjs'
 import { observationSummary } from './summaries.mjs'
 import {
   type DelayedUiUpdateFinding,
@@ -69,7 +70,10 @@ export interface RowSample {
 }
 
 type RowFinding =
-  DelayedUiUpdateFinding | ProgressWentBackFinding | UnexpectedRowStateFinding
+  | DelayedUiUpdateFinding
+  | ProgressWentBackFinding
+  | RowReopenedFinding
+  | UnexpectedRowStateFinding
 
 interface RowEntry {
   row: string
@@ -83,8 +87,9 @@ interface RowEntry {
  * Tracks allowlisted row states across samples. A state that survived several completed
  * selected reads and then changed with no data event to explain it is reported as
  * DELAYED_UI_UPDATE: an observation that needs review, not a defect verdict. A row
- * shown in a state configured as unexpected is reported as UNEXPECTED_ROW_STATE, and one
- * whose progress went back as PROGRESS_WENT_BACK.
+ * shown in a state configured as unexpected is reported as UNEXPECTED_ROW_STATE, one
+ * whose progress went back as PROGRESS_WENT_BACK, and one shown unfinished after it was
+ * done as ROW_REOPENED.
  */
 export class RowTracker {
   readonly #config: ObservationConfig
@@ -94,6 +99,7 @@ export class RowTracker {
   readonly #findings: RowFinding[] = []
   readonly #actions: ObservedAction[] = []
   readonly #progress: ProgressTracker | null
+  readonly #reopened: ReopenTracker | null
   /** Each row's current UNEXPECTED_ROW_STATE finding and the last sample that extended it. */
   readonly #shown = new Map<
     string,
@@ -104,11 +110,12 @@ export class RowTracker {
     this.#config = config
     this.#labels = stateLabels(config.rows!)
     this.#unexpected = new Set(config.rows!.unexpected ?? [])
-    this.#progress = config.rows!.progress
-      ? new ProgressTracker(
-          (finding) => this.#findings.push(finding),
-          (s) => this.#seenAfterAction(s),
-        )
+    const report = (finding: RowFinding) => this.#findings.push(finding)
+    const seen = (s: RowSample) => this.#seenAfterAction(s)
+    const { progress, done } = config.rows!
+    this.#progress = progress ? new ProgressTracker(report, seen) : null
+    this.#reopened = done
+      ? new ReopenTracker(done, this.#labels, report, seen)
       : null
   }
 
@@ -120,6 +127,7 @@ export class RowTracker {
     for (const { row, state, progress } of s.rows?.items ?? []) {
       this.#showUnexpected(row, state, s)
       this.#progress?.add(row, progress, s)
+      this.#reopened?.add(row, state, s)
       const entry = this.#rows.get(row)
       if (!entry) this.#rows.set(row, this.#firstSighting(row, state, s))
       else if (entry.current.state === state) entry.current.last = s

@@ -29,6 +29,8 @@ export interface RowsConfig {
   markers?: Record<string, SelectorSpec>
   /** States this region must not show. */
   unexpected?: string[]
+  /** States that mean a row is finished, such as an installed download. */
+  done?: string[]
   /** The element that shows the row's progress: a progress bar, or text such as "45%" or "0.3 / 1.2 GB". */
   progress?: SelectorSpec
   aliases: Record<string, string>
@@ -191,6 +193,7 @@ const ROW_KEYS = new Set([
   'states',
   'markers',
   'unexpected',
+  'done',
   'progress',
   'aliases',
 ])
@@ -201,7 +204,7 @@ const isStateLabel = (s: unknown) =>
 function rowsConfig(input: unknown): RowsConfig {
   ensure(
     isRecord(input),
-    'rows must be { selector, key?, state?, states?, markers?, unexpected?, progress?, aliases? }',
+    'rows must be { selector, key?, state?, states?, markers?, unexpected?, done?, progress?, aliases? }',
   )
   for (const key of Object.keys(input))
     ensure(ROW_KEYS.has(key), `Unsupported rows property: ${key}`)
@@ -212,10 +215,13 @@ function rowsConfig(input: unknown): RowsConfig {
   const states = rowStates(input)
   const markers =
     input.markers === undefined ? undefined : rowMarkers(input.markers, states)
-  const unexpected =
-    input.unexpected === undefined
+  const labels = stateLabels({ states, markers })
+  const listed = (key: 'unexpected' | 'done') =>
+    input[key] === undefined
       ? undefined
-      : unexpectedStates(input.unexpected, stateLabels({ states, markers }))
+      : stateList(input[key], labels, `rows.${key}`)
+  const unexpected = listed('unexpected')
+  const done = listed('done')
   const aliases = rowAliases(input.aliases ?? {})
   return {
     selector: selectorSpec(input.selector, 'rows.selector'),
@@ -228,6 +234,7 @@ function rowsConfig(input: unknown): RowsConfig {
     states: [...states],
     ...(markers === undefined ? {} : { markers }),
     ...(unexpected === undefined ? {} : { unexpected }),
+    ...(done === undefined ? {} : { done }),
     ...(input.progress === undefined
       ? {}
       : { progress: selectorSpec(input.progress, 'rows.progress') }),
@@ -273,13 +280,13 @@ function rowMarkers(
   return markers
 }
 
-function unexpectedStates(value: unknown, known: string[]): string[] {
+function stateList(value: unknown, known: string[], name: string): string[] {
   ensure(
     Array.isArray(value) &&
       value.length > 0 &&
       isUnique(value) &&
       value.every((state) => known.includes(state)),
-    'rows.unexpected must list unique labels from rows.states or rows.markers',
+    `${name} must list unique labels from rows.states or rows.markers`,
   )
   return [...value]
 }
