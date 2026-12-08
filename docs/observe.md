@@ -216,6 +216,24 @@ A row that shows less progress than it showed earlier, while it stays in the reg
 
 Progress is compared as a share of the total, so a total that grows lowers it too. A restart or a new phase can also lower progress on purpose, so the finding is a lead, not a verdict. Samples in which the element is missing or shows no number are skipped. If no row shows a readable progress value during the capture, the report adds the coverage gap `PROGRESS_NOT_OBSERVED`.
 
+### Finished rows and `ROW_REOPENED`
+
+`rows.done` lists states, from `states` or `markers`, that mean a row is finished, such as an installed download or a sent message. A list that shows a row as done and later shows it unfinished again told the user something that wasn't true, or lost what it had finished: a retry that reports success before the work is done, or a background check that queues completed items again.
+
+```json
+{
+  "rows": {
+    "selector": "li[data-item]",
+    "key": ".name",
+    "state": ".state",
+    "states": ["Failed", "Downloading", "Installed"],
+    "done": ["Installed"]
+  }
+}
+```
+
+A row that shows a done state and then another tracked state, while it stays in the region, adds one `ROW_REOPENED` finding. The finding lasts until the row shows a done state again or leaves the region; a row that leaves and comes back starts over. Samples without a tracked state, `none` or `other`, open nothing, so a row drawn for a moment without its state is not reported. It records the done state, the state after it, the bounds of the first such sample, the end of the last unfinished sample, the number of samples, when the row was done again (`doneAgainByMs`, null if it never was), and the last configured action before it. For example: "Row ‘item’ showed Installed, then Downloading, in 16 samples from 0.6–0.7 s to 1.4 s; Installed again by 1.5 s; first seen 0.3–0.4 s after action ‘retry’." An update or a reinstall that someone asked for does this too, so the finding is a lead, not a verdict.
+
 ### Busy targets
 
 If the selected target completes more than two reads per sample on average, per-completion comparisons cannot attribute UI changes. They are omitted and the report adds a `READ_COMPLETION_COMPARISONS_OMITTED` note; select `methods` to narrow the target. The terminal prints one comparison line per interval instead of one per comparison.

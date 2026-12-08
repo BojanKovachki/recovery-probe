@@ -1,4 +1,5 @@
 import type { ObservationFinding, SeenAfterAction } from './report.mjs'
+import { entryWhileShown } from './row-entry.mjs'
 import type { RowSample } from './rows.mjs'
 
 export interface ProgressWentBackFinding extends ObservationFinding {
@@ -89,7 +90,9 @@ export class ProgressTracker {
   }
 
   add(row: string, progress: number | undefined, s: RowSample) {
-    const entry = this.#entry(row, s)
+    const entry = entryWhileShown(this.#rows, row, s.index, (index) => ({
+      index,
+    }))
     if (progress === undefined) return
     this.#seen = true
     const { highest = progress, wentBack } = entry
@@ -105,17 +108,6 @@ export class ProgressTracker {
       entry.wentBack = this.#finding(row, highest, progress, s)
       this.#report(entry.wentBack)
     } else entry.highest = progress
-  }
-
-  #entry(row: string, s: RowSample) {
-    const entry = this.#rows.get(row)
-    if (entry?.index === s.index - 1) {
-      entry.index = s.index
-      return entry
-    }
-    const appeared: ProgressEntry = { index: s.index }
-    this.#rows.set(row, appeared)
-    return appeared
   }
 
   #finding(

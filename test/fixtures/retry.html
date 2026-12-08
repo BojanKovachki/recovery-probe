@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Synthetic retry fixture</title>
+<section id="library"><ul id="list"></ul></section>
+<script>
+// Synthetic library with one item whose download failed. Retry is answered by the server's
+// timeline: the broken variant reports the item installed at once and later downloading
+// again, as a retry that skipped the missing files would; the fixed one downloads it first.
+const query = location.search;
+const render = (state) => {
+  document.querySelector('#list').innerHTML = `<li data-item><span class="name">synthetic-private-item</span>
+    <span class="state">${state}</span><button data-retry>Retry</button></li>`;
+};
+const refresh = async () => {
+  const { state } = await fetch('/api/library' + query).then((r) => r.json());
+  render(state);
+};
+document.addEventListener('click', async (event) => {
+  if (!event.target.matches('[data-retry]')) return;
+  await fetch('/api/library/retry', { method: 'POST' });
+  await refresh();
+});
+setInterval(refresh, 100);
+refresh();
+</script>

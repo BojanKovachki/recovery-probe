@@ -4,6 +4,10 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
+## Unreleased
+
+- `observe` with `rows.done` reports a row that was finished and then shows unfinished again: `ROW_REOPENED`, a lead with the done state, the state after it, when the row was done again and the action before it. A retry that reports success before the work is done, or a background check that queues completed items again, now shows up as a finding rather than only in the samples. See [Finished rows](docs/observe.md#finished-rows-and-row_reopened).
+
 ## 1.2.0 (2026-12-03)
 
 - Stable release of the 1.2 preview series. It adds claims and partial results in `verify`'s report; time limits, progress and partial results for `discover`; checks that can be stopped completely; and `reads --inspector`. It also adds experimental policy mode and the scenario self-check. Policy mode, the self-check, the planner and repair remain experimental. The preview sections below have the details.

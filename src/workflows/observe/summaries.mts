@@ -10,6 +10,7 @@ import type {
   UnexpectedRowStateFinding,
 } from './report.mjs'
 import type { ProgressWentBackFinding } from './progress.mjs'
+import type { RowReopenedFinding } from './reopened.mjs'
 import type { ObservationSpans, ObservedSpan } from './spans.mjs'
 import type { FileFault } from './steps.mjs'
 
@@ -57,6 +58,10 @@ const isProgressWentBack = (
   finding: ObservationFinding,
 ): finding is ProgressWentBackFinding => finding.code === 'PROGRESS_WENT_BACK'
 
+const isRowReopened = (
+  finding: ObservationFinding,
+): finding is RowReopenedFinding => finding.code === 'ROW_REOPENED'
+
 // These findings are summarized where they are found.
 const SUMMARIZED_WHERE_FOUND = new Set([
   'LOCAL_FILES_REMOVED',
@@ -80,6 +85,7 @@ export function observationSummary(finding: ObservationFinding): string {
   if (isDelayedUiUpdate(finding)) return delayedUpdateSummary(finding)
   if (isUnexpectedRowState(finding)) return unexpectedStateSummary(finding)
   if (isProgressWentBack(finding)) return progressSummary(finding)
+  if (isRowReopened(finding)) return reopenedSummary(finding)
   if (SUMMARIZED_WHERE_FOUND.has(finding.code) && finding.summary)
     return finding.summary
   return (
@@ -115,6 +121,15 @@ function progressSummary(finding: ProgressWentBackFinding) {
       ? `; still below ${from}% when last seen`
       : `; back at ${from}% or more by ${seconds(recoveredByMs)} s`
   return `${capitalizedRowName(finding.row)} went back from ${from}% to ${finding.to}% in ${plural(finding.samples, 'sample')} from ${range(finding.firstSeenMs)} to ${seconds(finding.lastSeenMs)} s${back}${firstSeenAfter(finding.afterAction)}.`
+}
+
+function reopenedSummary(finding: RowReopenedFinding) {
+  const { doneState, doneAgainByMs } = finding
+  const again =
+    doneAgainByMs === null
+      ? `; still not ${doneState} when last seen`
+      : `; ${doneState} again by ${seconds(doneAgainByMs)} s`
+  return `${capitalizedRowName(finding.row)} showed ${doneState}, then ${finding.state}, in ${plural(finding.samples, 'sample')} from ${range(finding.firstSeenMs)} to ${seconds(finding.lastSeenMs)} s${again}${firstSeenAfter(finding.afterAction)}.`
 }
 
 export function actionSummary(effect: ActionEffect): string {
