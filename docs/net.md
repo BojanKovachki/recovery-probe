@@ -1,6 +1,6 @@
 # Network faults
 
-Some apps make their own HTTPS requests outside the page: an SDK, the Electron main process or a command-line tool. Recovery Probe's HTTP and IPC faults do not reach them. `recovery-probe net` does, one connection at a time: it runs a loopback HTTPS proxy, the app connects through it, and connections to the hosts you name are refused, reset, stalled or delayed.
+Some apps make their own HTTPS requests outside the page: an SDK, the Electron main process or a command-line tool. Recovery Probe's HTTP and IPC faults do not reach them. `recovery-probe net` does, one connection at a time: it runs a loopback HTTPS proxy, the app connects through it, and connections to the hosts you name are refused, reset, stalled, delayed or slowed down.
 
 ## What it can and cannot do
 
@@ -49,12 +49,25 @@ Rule windows count from the first connection through the proxy, so they line up 
 | Field | Meaning |
 | --- | --- |
 | `host` | `api.example.com`, `*.example.com` (subdomains only) or `*` (every host) |
-| `fault` | `refuse`: the proxy answers 502, as for an unreachable host. `reset`: accepted, then reset when the TLS handshake starts. `stall`: never answered, so the client's timeout decides. `delay`: connected after `delayMs` |
+| `fault` | `refuse`: the proxy answers 502, as for an unreachable host. `reset`: accepted, then reset when the TLS handshake starts. `stall`: never answered, so the client's timeout decides. `delay`: connected after `delayMs`. `throttle`: connected, then carried at `bytesPerSecond` |
+| `bytesPerSecond` | For `throttle`: the bytes each direction carries a second, shared by every connection the rule throttles |
 | `count` | How many connections to fault; every matching one when left out |
 | `fromMs`, `untilMs` | When the rule applies |
 | `dropOpen` | Close the open connections to the host when the rule starts |
 
-The first rule that matches a connection applies. Host matching ignores case and a final DNS dot: `api.example.com.` matches `api.example.com`. `*.example.com` matches subdomains at any depth but never the apex `example.com`; add a separate rule for the apex if needed.
+The first rule that matches a connection applies.
+
+### A slow link
+
+`throttle` slows a host down the way a slow network does: the connections it matches share `bytesPerSecond` in each direction, so a client that opens ten at once gets a tenth of it on each. Use it to see what a download does when the network is slower than its timeouts assume. A throttled connection runs at full speed again once its rule stops applying: at `untilMs`, when other rules are armed, or on restore.
+
+```json
+{
+  "rules": [
+    { "host": "*.cdn.example.com", "fault": "throttle", "bytesPerSecond": 262144, "dropOpen": true }
+  ]
+}
+``` Host matching ignores case and a final DNS dot: `api.example.com.` matches `api.example.com`. `*.example.com` matches subdomains at any depth but never the apex `example.com`; add a separate rule for the apex if needed.
 
 ## Results
 

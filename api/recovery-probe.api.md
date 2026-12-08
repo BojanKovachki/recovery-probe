@@ -419,7 +419,7 @@ export interface NetworkConnectionEvent {
 }
 
 // NetworkFault
-export type NetworkFault = 'refuse' | 'reset' | 'stall' | 'delay';
+export type NetworkFault = 'refuse' | 'reset' | 'stall' | 'delay' | 'throttle';
 
 // NetworkFaultControl
 export interface NetworkFaultControl {
@@ -451,6 +451,7 @@ export interface NetworkFaultRule {
     host: string;
     fault: NetworkFault;
     delayMs?: number;
+    bytesPerSecond?: number;
     count?: number;
     fromMs?: number;
     untilMs?: number;

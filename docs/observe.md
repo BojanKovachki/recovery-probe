@@ -267,7 +267,7 @@ The report lists, under `requests`, how many requests each rule failed, and the 
 
 ### Network steps
 
-With `--network URL`, steps can also take hosts away from the app's own HTTPS connections through a running [`recovery-probe net`](net.md). Use them when the app's data comes through native code, such as an SDK in the main process. Start `recovery-probe net` without `--rules` first, start the app with its `HTTPS_PROXY`, then pass its URL to `--network`.
+With `--network URL`, steps can also take hosts away from the app's own HTTPS connections, or slow them down, through a running [`recovery-probe net`](net.md). Use them when the app's data comes through native code, such as an SDK in the main process. Start `recovery-probe net` without `--rules` first, start the app with its `HTTPS_PROXY`, then pass its URL to `--network`.
 
 ```json
 [

@@ -6,6 +6,7 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
 
 ## Unreleased
 
+- `net` can slow a host down: `"fault": "throttle"` with `bytesPerSecond` carries its connections at that rate in each direction, shared by every connection the rule matches, as on one slow link. It works in `observe` network steps and the MCP network tools too. A download whose timeouts assume a fast network can now be tried on a slow one, where one request can take minutes while its bytes keep arriving. See [A slow link](docs/net.md#a-slow-link).
 - `observe` over IPC can capture for up to 10 minutes, as over HTTP; before, 2 minutes was the most. The development hook still ends an observation that nobody renews after at most 125 s, so a longer capture renews it every 20 s while it samples, through the hook's new `renew` control. A capture longer than 2 minutes needs the hook from this version: with an older one, it stops before starting with `IPC_RENEWAL_UNSUPPORTED`. Downloads and other work that takes minutes can now be followed from start to finish in one capture.
 
 ## 1.2.0 (2026-12-03)
