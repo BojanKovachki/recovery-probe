@@ -234,6 +234,8 @@ Progress is compared as a share of the total, so a total that grows lowers it to
 
 A row that shows a done state and then another tracked state, while it stays in the region, adds one `ROW_REOPENED` finding. The finding lasts until the row shows a done state again or leaves the region; a row that leaves and comes back starts over. Samples without a tracked state, `none` or `other`, open nothing, so a row drawn for a moment without its state is not reported. It records the done state, the state after it, the bounds of the first such sample, the end of the last unfinished sample, the number of samples, when the row was done again (`doneAgainByMs`, null if it never was), and the last configured action before it. For example: "Row ‘item’ showed Installed, then Downloading, in 16 samples from 0.6–0.7 s to 1.4 s; Installed again by 1.5 s; first seen 0.3–0.4 s after action ‘retry’." An update or a reinstall that someone asked for does this too, so the finding is a lead, not a verdict.
 
+Name the unfinished state by something that shows only while the work runs, such as a pause or prioritize button, with `markers`: a marker wins over the state text. A label can keep its finished text while the row downloads again, as an action menu that still offers Uninstall during a repair does, and then the row never looks unfinished.
+
 ### Busy targets
 
 If the selected target completes more than two reads per sample on average, per-completion comparisons cannot attribute UI changes. They are omitted and the report adds a `READ_COMPLETION_COMPARISONS_OMITTED` note; select `methods` to narrow the target. The terminal prints one comparison line per interval instead of one per comparison.
