@@ -13,8 +13,17 @@ const ruleSchema = {
       type: 'string',
       description: 'api.example.com, *.example.com or *.',
     },
-    fault: { type: 'string', enum: ['refuse', 'reset', 'stall', 'delay'] },
+    fault: {
+      type: 'string',
+      enum: ['refuse', 'reset', 'stall', 'delay', 'throttle'],
+    },
     delayMs: { type: 'integer', minimum: 0 },
+    bytesPerSecond: {
+      type: 'integer',
+      minimum: 1,
+      description:
+        'For throttle: bytes a second in each direction, shared by every connection the rule throttles.',
+    },
     count: { type: 'integer', minimum: 1 },
     fromMs: { type: 'integer', minimum: 0 },
     untilMs: { type: 'integer', minimum: 1 },

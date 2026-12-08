@@ -4,6 +4,10 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
+## Unreleased
+
+- `net` can slow a host down: `"fault": "throttle"` with `bytesPerSecond` carries its connections at that rate in each direction, shared by every connection the rule matches, as on one slow link. It works in `observe` network steps and the MCP network tools too. A download whose timeouts assume a fast network can now be tried on a slow one, where one request can take minutes while its bytes keep arriving. See [A slow link](docs/net.md#a-slow-link).
+
 ## 1.2.0 (2026-12-03)
 
 - Stable release of the 1.2 preview series. It adds claims and partial results in `verify`'s report; time limits, progress and partial results for `discover`; checks that can be stopped completely; and `reads --inspector`. It also adds experimental policy mode and the scenario self-check. Policy mode, the self-check, the planner and repair remain experimental. The preview sections below have the details.

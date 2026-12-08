@@ -28,6 +28,8 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 function describe(rule: NetworkFaultRule, index: number) {
   const parts = [`${index + 1}. ${rule.fault} ${rule.host}`]
   if (rule.fault === 'delay') parts.push(`by ${rule.delayMs} ms`)
+  if (rule.fault === 'throttle')
+    parts.push(`to ${rule.bytesPerSecond} bytes a second`)
   if (rule.fromMs) parts.push(`from ${seconds(rule.fromMs)}`)
   if (rule.untilMs !== undefined) parts.push(`until ${seconds(rule.untilMs)}`)
   if (rule.count) parts.push(`${rule.count} connection(s)`)
