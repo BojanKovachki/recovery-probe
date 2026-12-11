@@ -9,6 +9,7 @@ import {
   overDefaults,
 } from '../../core/validate.mjs'
 import { performance } from 'node:perf_hooks'
+import { isReadMethod, type ReadMethod } from '../../transports/http/reads.mjs'
 import { httpRefreshAdapter } from '../../transports/session.mjs'
 import { ensureMaxDuration } from './budget.mjs'
 import type { DiscoveryOptions } from './control.mjs'
@@ -17,6 +18,7 @@ import type { DiscoveryResult, DiscoverySetup } from './types.mjs'
 
 export interface HttpDiscoveryConfig {
   endpoint: string
+  method: ReadMethod
   requiredEndpoints: string[]
   cdp: string
   page?: number
@@ -56,6 +58,7 @@ export interface HttpDiscoveryReport extends DiscoveryResult<
 // A function, so each config gets its own arrays.
 const defaults = () => ({
   endpoint: undefined,
+  method: 'GET',
   requiredEndpoints: [],
   cdp: 'http://127.0.0.1:9222',
   page: undefined,
@@ -96,6 +99,7 @@ function endpoint(value: unknown) {
 export function httpDiscoveryConfig(input: object): HttpDiscoveryConfig {
   const c: Record<string, unknown> = overDefaults(input, defaults())
   c.endpoint = endpoint(c.endpoint)
+  ensure(isReadMethod(c.method), 'method must be GET or POST')
   ensure(
     Array.isArray(c.requiredEndpoints),
     'requiredEndpoints must be an array',
@@ -164,8 +168,7 @@ function initialReport(config: HttpDiscoveryConfig): HttpDiscoveryReport {
       settleMs: config.settleMs,
       note: 'Only selected dependencies gate readiness. Matching stable end states do not prove completeness beyond the calibration window.',
     },
-    limitation:
-      'Synthetic GET fetch/XHR faults on the selected origin/path; query variants share the budget. Observed structural changes are not semantic proof of a defect. Native, IPC and service-worker-only traffic are not covered. No payloads, raw UI text or credentials are saved.',
+    limitation: `Synthetic ${config.method} fetch/XHR faults on the selected origin/path; query variants and request bodies share the budget. Observed structural changes are not semantic proof of a defect. Native, IPC and service-worker-only traffic are not covered. No payloads, raw UI text or credentials are saved.`,
   }
 }
 

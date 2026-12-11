@@ -79,7 +79,8 @@ Use your real selectors and one endpoint from discovery. **Choose a ready marker
 - Set `recovery` to `automatic` and omit `retrySelector` if the app retries without a button.
 - `faults` can narrow the check to `["http-error"]`, `["connection-failure"]`, or `["invalid-json"]`; the default runs all three.
 - `timeoutMs` is each wait's limit (200–60000 ms), not a total run deadline. Allow enough time for intentional retry backoff.
-- `endpoint` matches an exact origin and path, GET only, in the main renderer frame. Query values are omitted and all query variants share the single injected-failure budget. Select a page where that is the intended request scope.
+- `endpoint` matches an exact origin and path in the main renderer frame. Query values are omitted and all query variants share the single injected-failure budget. Select a page where that is the intended request scope.
+- `method` is `GET` by default. Set `"POST"` for a read sent as a POST, such as a search or a batch lookup; every body sent to the endpoint then shares the budget. Discovery lists only GET reads, so take a POST read's address from the browser's network panel.
 - `pageUrl` is the discovery identity without query strings or fragments. Current query/hash navigation is preserved by reload; navigate to the same screen before every run.
 
 ## 5. Run and inspect

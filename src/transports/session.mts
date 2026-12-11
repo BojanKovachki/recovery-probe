@@ -7,6 +7,7 @@ import {
 } from './http/observer.mjs'
 import { resetIpcAndConfirm, waitForSettledCalls } from './ipc/control.mjs'
 import type { FaultKind } from '../core/faults.mjs'
+import type { ReadMethod } from './http/reads.mjs'
 import type { IpcInspector } from './ipc/inspector.mjs'
 
 /** Faults for one HTTP read: `skip` lets that many matching reads through first. */
@@ -18,7 +19,11 @@ export interface HttpPlan {
 
 export function httpRefreshAdapter(
   page: Page,
-  config: { endpoint: string; requiredEndpoints?: string[] },
+  config: {
+    endpoint: string
+    method?: ReadMethod
+    requiredEndpoints?: string[]
+  },
 ) {
   let current: HttpObserver | undefined
   let stopped = false
@@ -36,6 +41,7 @@ export function httpRefreshAdapter(
       await retire()
       current = await observeHttp(page, {
         endpoint: config.endpoint,
+        method: config.method,
         requiredEndpoints: config.requiredEndpoints,
         ...plan,
       })

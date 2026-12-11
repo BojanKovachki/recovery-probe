@@ -158,8 +158,11 @@ test(
             assert.equal(everyRead.classification, 'SILENT_EMPTY')
             assert.deepEqual(everyRead.failedReads, [4])
           }
+          // The page's telemetry POST could be faulted, but the config didn't select it.
           assert.ok(
-            report.coverage.some((c) => c.method === 'POST' && !c.supported),
+            report.coverage.some(
+              (c) => c.method === 'POST' && c.supported && !c.tested,
+            ),
           )
           if (family === 'distribution')
             assert.ok(

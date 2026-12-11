@@ -31,7 +31,7 @@ HTTP:
 }
 ```
 
-The target is one read: an IPC channel, or the origin and path of a GET fetch/XHR in the main frame (query variants count as the same read). List the other reads the screen needs in `requiredChannels` or `requiredEndpoints`. Discovery can't find them on its own, and it doesn't wait for reads it doesn't watch.
+The target is one read: an IPC channel, or the origin and path of a fetch/XHR in the main frame (query variants count as the same read). Over HTTP the read is a GET unless the config says `"method": "POST"`, for a read like a search or a batch lookup; then every body sent to that path counts as the same read. Name a POST only when it reads: a healthy load sends it for real. List the other reads the screen needs in `requiredChannels` or `requiredEndpoints`; those are GET reads. Discovery can't find them on its own, and it doesn't wait for reads it doesn't watch.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -40,6 +40,7 @@ The target is one read: an IPC channel, or the origin and path of a GET fetch/XH
 | `settleMs` | 800 | How long the screen must stay unchanged to count as settled. |
 | `repeats` | 3 | Runs per experiment, 1–3. |
 | `faults`, `times` (HTTP) | all three, 2 | Which faults to inject and how many in a row. |
+| `method` (HTTP) | `GET` | The target's method: `GET` or `POST`. |
 | `regionSelector` | first `main`, or `body` | The part of the screen to compare. |
 | `cdp`, `inspector` | ports 9222 and 9229 | Where to attach. |
 | `maxDurationMs` | none | The longest the whole run may take, cleanup included: 10000–86400000. See [Time limit and progress](#time-limit-and-progress). |
@@ -155,4 +156,4 @@ Keep the window visible and uncovered. A hidden or offline window stops the run 
 - It tests the first load of a screen. For a screen that's already loaded, see [Refresh](refresh.md).
 - Unlisted dependencies, content that arrives after the calibration window, and live data can make the baseline incomplete or unstable.
 - A structural difference isn't proof of a defect, and the observation window isn't proof that the screen never recovers.
-- Only selected GET reads are faulted over HTTP. Native, service-worker and unwatched traffic isn't covered.
+- Over HTTP, only the selected read is faulted: a GET, or a POST the config names. Native, service-worker and unwatched traffic isn't covered.

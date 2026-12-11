@@ -14,6 +14,7 @@ import {
   writeDesktopReport,
 } from '../../dist/reports/check.mjs'
 import { pageAddress } from '../../dist/core/urls.mjs'
+import { httpDiscoveryConfig } from '../../dist/workflows/discover/http.mjs'
 import { fake } from '../helpers/fake.mjs'
 const config = {
   pageUrl: 'http://localhost/app',
@@ -51,6 +52,27 @@ test('rejects unsafe or ambiguous configuration before connecting or reloading',
     }).recovery,
     'automatic',
   )
+})
+test('a read is a GET unless the config makes it a POST', () => {
+  const endpoint = 'http://127.0.0.1:3000/api/search'
+  assert.equal(validateDesktopConfig(config).method, 'GET')
+  assert.equal(httpDiscoveryConfig({ endpoint }).method, 'GET')
+  assert.equal(
+    validateDesktopConfig({ ...config, method: 'POST' }).method,
+    'POST',
+  )
+  assert.equal(httpDiscoveryConfig({ endpoint, method: 'POST' }).method, 'POST')
+  // Other methods write, and a lowercase method is a typo.
+  for (const method of /** @type {any[]} */ (['PUT', 'DELETE', 'post', ''])) {
+    assert.throws(
+      () => validateDesktopConfig({ ...config, method }),
+      /GET or POST/,
+    )
+    assert.throws(
+      () => httpDiscoveryConfig({ endpoint, method }),
+      /GET or POST/,
+    )
+  }
 })
 test('page identities omit credentials, query strings and fragments', () => {
   assert.equal(

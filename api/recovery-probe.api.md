@@ -107,6 +107,7 @@ export interface DesktopConfig {
     page?: number;
     pageUrl: string;
     endpoint: string;
+    method?: ReadMethod;
     readySelector: string;
     readyText?: string;
     busySelector?: string;
@@ -140,6 +141,7 @@ export interface DesktopReport {
     mode: string;
     generatedAt: string;
     endpoint: string;
+    method: string;
     recovery: string;
     timeoutMs: number;
     baselineTimeoutMs: number;
@@ -185,7 +187,7 @@ export declare function selectDesktopPage(browser: Browser, { page: index, pageU
 export declare function validateDesktopConfig(input: DesktopConfig): ValidDesktopConfig;
 
 // ValidDesktopConfig
-export type ValidDesktopConfig = DesktopConfig & Required<Pick<DesktopConfig, 'recovery' | 'timeoutMs' | 'baselineTimeoutMs' | 'recoveryTimeoutMs' | 'times' | 'faults'>>;
+export type ValidDesktopConfig = DesktopConfig & Required<Pick<DesktopConfig, 'method' | 'recovery' | 'timeoutMs' | 'baselineTimeoutMs' | 'recoveryTimeoutMs' | 'times' | 'faults'>>;
 ```
 
 ## recovery-probe/fetch
@@ -533,12 +535,19 @@ const FAULT_KINDS: readonly [
     "invalid-json"
 ];
 
+const READ_METHODS: readonly [
+    "GET",
+    "POST"
+];
+
 export interface BrowserSession {
     pageUrl: string;
     storageState?: string;
     headless?: boolean;
     startupTimeoutMs?: number;
 }
+
+export type ReadMethod = (typeof READ_METHODS)[number];
 
 type Classifier = (channel: string, args: unknown[]) => string | null | undefined;
 

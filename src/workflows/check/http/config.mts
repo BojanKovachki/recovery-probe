@@ -11,12 +11,17 @@ import {
   isNonEmptyString,
   isUnique,
 } from '../../../core/validate.mjs'
+import {
+  isReadMethod,
+  type ReadMethod,
+} from '../../../transports/http/reads.mjs'
 
 export interface DesktopConfig {
   cdp?: string
   page?: number
   pageUrl: string
   endpoint: string
+  method?: ReadMethod
   readySelector: string
   readyText?: string
   busySelector?: string
@@ -34,6 +39,7 @@ export type ValidDesktopConfig = DesktopConfig &
   Required<
     Pick<
       DesktopConfig,
+      | 'method'
       | 'recovery'
       | 'timeoutMs'
       | 'baselineTimeoutMs'
@@ -73,6 +79,7 @@ export function validateDesktopConfig(
   input: DesktopConfig,
 ): ValidDesktopConfig {
   const config: Record<string, unknown> = {
+    method: 'GET',
     times: 1,
     timeoutMs: 5000,
     recovery: 'retry',
@@ -81,6 +88,7 @@ export function validateDesktopConfig(
   }
   for (const key of ['pageUrl', 'endpoint', 'readySelector'])
     ensure(isNonEmptyString(config[key]), `${key} is required`)
+  ensure(isReadMethod(config.method), 'method must be GET or POST')
   config.baselineTimeoutMs ??= config.timeoutMs
   config.recoveryTimeoutMs ??= config.timeoutMs
   ensureRanges(config, PHASE_TIMEOUTS, (key) => `Invalid ${key}`)

@@ -48,7 +48,7 @@ export const checkReadRecovery: McpTool = {
   name: 'check_read_recovery',
   title: 'Check that a page recovers when a read fails',
   description:
-    'Loads the page healthy, then fails one GET endpoint with each fault kind and checks that the ready marker comes back: by itself (recovery "automatic") or after clicking retrySelector ("retry"). Returns an outcome per fault, why the healthy baseline failed if it did, the text the screen showed under a fault it did not recover from, and the report folder, which includes fix-brief.md and reproduce.mjs.',
+    'Loads the page healthy, then fails one read endpoint with each fault kind and checks that the ready marker comes back: by itself (recovery "automatic") or after clicking retrySelector ("retry"). Returns an outcome per fault, why the healthy baseline failed if it did, the text the screen showed under a fault it did not recover from, and the report folder, which includes fix-brief.md and reproduce.mjs.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -59,7 +59,14 @@ export const checkReadRecovery: McpTool = {
       endpoint: {
         type: 'string',
         description:
-          'Origin and path of the GET read to fail, as find_page_reads lists it.',
+          'Origin and path of the read to fail, as find_page_reads lists it for a GET read.',
+      },
+      method: {
+        type: 'string',
+        enum: ['GET', 'POST'],
+        default: 'GET',
+        description:
+          "The read's method. POST is for a read like a search or a batch lookup; find_page_reads does not list POST reads.",
       },
       readySelector: {
         type: 'string',
@@ -114,6 +121,7 @@ export const checkReadRecovery: McpTool = {
       target: 'web',
       pageUrl: text(args, 'url')!,
       endpoint: text(args, 'endpoint')!,
+      ...(args.method !== undefined ? { method: text(args, 'method') } : {}),
       readySelector: text(args, 'readySelector')!,
       recovery: (text(args, 'recovery', false) ?? 'automatic') as
         'automatic' | 'retry',

@@ -55,6 +55,7 @@ export class FaultTrial {
     const config = this.#config
     this.#observer = await observeHttp(this.#page, {
       endpoint: config.endpoint,
+      method: config.method,
       fault: this.#row.kind,
       times: config.times,
     })

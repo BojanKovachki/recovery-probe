@@ -27,7 +27,7 @@ export async function baselineFailure(
   let successes = 0
   const listener = (response: Response) => {
     if (
-      isReadRequest(response.request(), page, config.endpoint) &&
+      isReadRequest(response.request(), page, config.endpoint, config.method) &&
       response.ok()
     )
       successes++

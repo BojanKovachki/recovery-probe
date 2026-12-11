@@ -4,6 +4,7 @@ import { pageIdentity } from '../../core/urls.mjs'
 import type { FaultKind } from '../../core/faults.mjs'
 import { fulfillFault } from './route.mjs'
 import { ReadLog, type ReadRecord } from './read-log.mjs'
+import { isReadMethod, type ReadMethod } from './reads.mjs'
 
 /** Read counters for one endpoint, in the same shape as an IPC channel row. */
 export interface ReadChannelStats {
@@ -22,6 +23,8 @@ export interface ReadChannelStats {
 
 export interface HttpObserverOptions {
   endpoint: string
+  /** The endpoint's method; required endpoints are always GET. */
+  method?: ReadMethod
   requiredEndpoints?: string[]
   fault?: FaultKind
   times?: number
@@ -78,6 +81,7 @@ export async function observeHttp(
 class HttpObserver {
   readonly #page: Page
   readonly #endpoint: string
+  readonly #method: ReadMethod
   readonly #fault: FaultKind | undefined
   readonly #times: number
   readonly #skip: number
@@ -100,6 +104,7 @@ class HttpObserver {
     page: Page,
     {
       endpoint,
+      method = 'GET',
       requiredEndpoints = [],
       fault,
       times = 1,
@@ -109,6 +114,7 @@ class HttpObserver {
   ) {
     this.#page = page
     this.#endpoint = endpoint
+    this.#method = method
     this.#fault = fault
     this.#times = times
     this.#skip = skip
@@ -202,16 +208,18 @@ class HttpObserver {
 
   #count(r: Request) {
     if (!this.#isMainRead(r)) return
+    const method = r.method()
     const url = pageIdentity(r.url())
-    this.#cover(r.method(), url)
-    const row = r.method() === 'GET' && this.#channels[url]
+    this.#cover(method, url)
+    const target = url === this.#endpoint
+    const row =
+      method === (target ? this.#method : 'GET') && this.#channels[url]
     if (!row) return
     row.calls++
     row.realCalls++
     row.pending++
     row.firstReadAt ??= Date.now()
     row.lastReadAt = Date.now()
-    const target = url === this.#endpoint
     this.#requests.set(r, {
       row,
       start: performance.now(),
@@ -224,18 +232,18 @@ class HttpObserver {
 
   #cover(method: string, url: string) {
     if (this.#coverage.size >= MAX_COVERAGE) return
-    const selected = url === this.#endpoint
-    const reason =
-      method !== 'GET'
-        ? 'Non-GET injection is unsupported'
-        : selected
-          ? undefined
-          : 'Observed, not selected for injection'
+    const supported = isReadMethod(method)
+    const selected = url === this.#endpoint && method === this.#method
+    const reason = !supported
+      ? 'Only GET and POST reads can be faulted'
+      : selected
+        ? undefined
+        : 'Observed, not selected for injection'
     this.#coverage.set(`${method} ${url}`, {
       method,
       endpoint: url,
-      supported: method === 'GET',
-      tested: method === 'GET' && selected,
+      supported,
+      tested: selected,
       reason,
     })
   }
@@ -274,7 +282,7 @@ class HttpObserver {
       !this.#active ||
       this.#reserved >= this.#times ||
       !this.#isMainRead(r) ||
-      r.method() !== 'GET'
+      r.method() !== this.#method
     )
       return route.fallback()
     if (this.#skipped < this.#skip) {

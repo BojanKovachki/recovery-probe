@@ -16,6 +16,7 @@ export interface DesktopReport {
   mode: string
   generatedAt: string
   endpoint: string
+  method: string
   recovery: string
   timeoutMs: number
   baselineTimeoutMs: number
@@ -27,7 +28,7 @@ export interface DesktopReport {
   limitation: string
 }
 
-/** Tests one explicitly selected GET endpoint in the existing renderer, leaving the app open. */
+/** Tests one explicitly selected endpoint in the existing renderer, leaving the app open. */
 export async function checkDesktop(
   page: Page,
   input: DesktopConfig,
@@ -112,6 +113,7 @@ const initialReport = (config: ValidDesktopConfig): DesktopReport => ({
   mode: 'desktop renderer recovery',
   generatedAt: new Date().toISOString(),
   endpoint: config.endpoint,
+  method: config.method,
   recovery: config.recovery,
   timeoutMs: config.timeoutMs,
   baselineTimeoutMs: config.baselineTimeoutMs,
@@ -120,8 +122,7 @@ const initialReport = (config: ValidDesktopConfig): DesktopReport => ({
   results: [],
   finalReset: 'not-run',
   ok: false,
-  limitation:
-    'A pass checks only the selected GET origin/path and configured UI marker. It is not proof of overall app health. Query variants share a fault budget. Native SDK/IPC requests are outside this check.',
+  limitation: `A pass checks only the selected ${config.method} origin/path and configured UI marker. It is not proof of overall app health. Query variants and request bodies share a fault budget. Native SDK/IPC requests are outside this check.`,
 })
 
 const pendingRow = (kind: FaultKind): DesktopRow => ({
