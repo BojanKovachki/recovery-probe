@@ -23,7 +23,7 @@ npx playwright install chromium
 npx recovery-probe demo
 ```
 
-Version `1.2.0` adds time limits and partial results for `discover`, checks that can be stopped completely, and claims in `verify`'s report. It also adds experimental [policy mode](docs/verify.md#policy-mode-experimental) and the scenario self-check. Install the stable release with the command above. If you run `discover` in CI, read the [upgrade notes](CHANGELOG.md#120-2026-12-03) first.
+Version `1.3.0` adds [POST read checks](docs/discovery.md#configuration), [network throttling](docs/net.md#a-slow-link), IPC observations of up to 10 minutes and [reopened-row detection](docs/observe.md#finished-rows-and-row_reopened). For IPC captures longer than 2 minutes, update the development hook too. See the [release notes](CHANGELOG.md#130-2026-12-17).
 
 ### Plan checks for a code change
 

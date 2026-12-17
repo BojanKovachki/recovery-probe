@@ -4,7 +4,7 @@ All notable changes to Recovery Probe are documented here. The project follows [
 
 Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-only prototypes.
 
-## Unreleased
+## 1.3.0 (2026-12-17)
 
 - `discover` and `check` can fail a read sent as a POST: `"method": "POST"` beside the `endpoint`, for a search or a batch lookup, and `method` in the MCP `check_read_recovery` tool. Before, a POST was only listed in the coverage as unsupported, so a screen that waits on a POST read couldn't be tested. Every body sent to the endpoint counts as the same read. Reports name the method with the endpoint, and the coverage now marks only methods other than GET and POST as unsupported. See [Discovery](docs/discovery.md#configuration).
 - `net` can slow a host down: `"fault": "throttle"` with `bytesPerSecond` carries its connections at that rate in each direction, shared by every connection the rule matches, as on one slow link. It works in `observe` network steps and the MCP network tools too. A download whose timeouts assume a fast network can now be tried on a slow one, where one request can take minutes while its bytes keep arriving. See [A slow link](docs/net.md#a-slow-link).
