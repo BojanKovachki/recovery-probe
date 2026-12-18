@@ -1,5 +1,22 @@
 import type { Browser, BrowserContext, Page } from 'playwright'
 
+// Tool discovery and non-browser checks work without the optional peer.
+export async function loadChromium() {
+  try {
+    return (await import('playwright')).chromium
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code !== 'ERR_MODULE_NOT_FOUND' ||
+      !(error as Error).message.includes("Cannot find package 'playwright'")
+    )
+      throw error
+    throw new Error(
+      'Browser checks need Playwright. Run npm install --save-dev recovery-probe playwright && npx playwright install chromium in the project, then restart the server from that directory.',
+      { cause: error },
+    )
+  }
+}
+
 /** Where to open the page and the login state to open it with. */
 export interface BrowserSession {
   pageUrl: string
@@ -18,7 +35,7 @@ export async function openWeb(
     url.password
   )
     throw new Error('pageUrl must be HTTP(S), without embedded credentials')
-  const { chromium } = await import('playwright')
+  const chromium = await loadChromium()
   const browser = await chromium.launch({ headless: config.headless !== false })
   try {
     const context = await browser.newContext({

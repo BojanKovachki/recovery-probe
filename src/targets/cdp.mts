@@ -1,3 +1,4 @@
+import { loadChromium } from './browser.mjs'
 import type { Browser, Page } from 'playwright'
 import { pageIdentity } from '../core/urls.mjs'
 
@@ -13,7 +14,7 @@ export async function connectDesktop(
   ) {
     throw new Error('CDP must use a loopback HTTP or WebSocket address')
   }
-  const { chromium } = await import('playwright')
+  const chromium = await loadChromium()
   // Attach without overriding the application's download, focus or media settings.
   // Older Electron releases reject Playwright's default Browser.setDownloadBehavior
   // call with a browserContextId (for example Electron 29).

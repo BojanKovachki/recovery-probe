@@ -4,6 +4,8 @@ An AI coding agent can say "this handles a failed request" without ever seeing o
 
 ## Add it to an agent
 
+Starting the server and listing its tools works without Playwright. Browser checks load it on demand. If you started a temporary copy with npx, install both packages in your project and restart the server from there.
+
 The server runs over stdio: the agent starts `npx -y recovery-probe mcp` and talks to it. Add it wherever your agent keeps its MCP servers. Most agents take this JSON:
 
 ```json

@@ -46,7 +46,7 @@ await exerciseApplication(probe.fetch);
 probe.assertApplied();
 ```
 
-`exerciseApplication` represents your own test adapter or application controller. Calling `assertApplied()` is essential: it proves that every requested fault was consumed.
+`exerciseApplication` represents your own test adapter or application controller. Calling `assertApplied()` is essential: it proves that every requested fault was consumed. [Job recovery](job-recovery.md) uses it to check that a client recovers an asynchronous job after a lost status read.
 
 ## `startNetworkFaultProxy(options)`
 

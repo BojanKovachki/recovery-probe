@@ -1,5 +1,5 @@
+import { loadChromium } from '../../targets/browser.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { chromium } from 'playwright'
 import { freePort, portOpen } from '../../core/ports.mjs'
 import { runCommand, startCommand } from '../process.mjs'
 import { copyApproved, type Sides } from './criteria.mjs'
@@ -96,6 +96,7 @@ export async function openBrowser(
   url: string,
   firstLoadMs: number,
 ): Promise<AppBrowser> {
+  const chromium = await loadChromium()
   const port = await freePort()
   const browser = await chromium.launch({
     args: [

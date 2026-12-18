@@ -32,17 +32,7 @@ export const integer = (
   return value as number
 }
 
-// Playwright is an optional peer dependency, needed only by the browser tools.
-export const loadWeb = async () => {
-  try {
-    return await import('../../workflows/web.mjs')
-  } catch (error) {
-    throw new Error(
-      `The browser tools need Playwright: npm install --save-dev playwright && npx playwright install chromium (${(error as Error).message})`,
-      { cause: error },
-    )
-  }
-}
+export const loadWeb = () => import('../../workflows/web.mjs')
 
 /** A new private directory under .recovery-probe for one run's reports. */
 export const reportDirectory = async (kind: string) => {
