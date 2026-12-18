@@ -1,3 +1,5 @@
+import { createInterface } from 'node:readline'
+import { once } from 'node:events'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
@@ -130,6 +132,15 @@ test(
         (/** @type {NodeJS.ErrnoException} */ error) => error.code === 'ENOENT',
       )
 
+      const cli = join(
+        consumer,
+        'node_modules',
+        'recovery-probe',
+        'bin',
+        'recovery-probe.mjs',
+      )
+      // Before linking any optional peer into the clean, offline consumer.
+      await checkMcp(cli, consumer, false)
       const installedPackage = JSON.parse(
         await readFile(
           join(consumer, 'node_modules', 'recovery-probe', 'package.json'),
@@ -297,13 +308,6 @@ void checkWeb(webConfig);
         { cwd: consumer, timeout: 15000 },
       )
 
-      const cli = join(
-        consumer,
-        'node_modules',
-        'recovery-probe',
-        'bin',
-        'recovery-probe.mjs',
-      )
       const help = await exec(process.execPath, [cli, '--help'], {
         cwd: consumer,
         timeout: 10000,
@@ -328,27 +332,7 @@ void checkWeb(webConfig);
       )
       assert.match(observeHelp.stdout, /No reload/)
       assert.ok(packed.files.some((file) => file.path === 'docs/observe.md'))
-      // The installed package answers an agent's MCP handshake.
-      const mcp = await new Promise((resolve, reject) => {
-        const server = spawn(process.execPath, [cli, 'mcp'], {
-          cwd: consumer,
-          stdio: ['pipe', 'pipe', 'inherit'],
-        })
-        let output = ''
-        server.stdout.on('data', (chunk) => {
-          output += chunk
-          if (output.includes('\n')) {
-            server.stdin.end()
-            resolve(JSON.parse(output.split('\n')[0]))
-          }
-        })
-        server.on('error', reject)
-        server.stdin.write(
-          `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'consumer', version: '0' } } })}\n`,
-        )
-      })
-      assert.equal(mcp.result.serverInfo.name, 'recovery-probe')
-      assert.equal(mcp.result.serverInfo.version, version)
+      await checkMcp(cli, consumer, true)
       assert.ok(packed.files.some((file) => file.path === 'docs/mcp.md'))
       // The scanner is in the package; TypeScript stays the project's choice.
       const suspectsHelp = await exec(
@@ -441,3 +425,51 @@ void checkWeb(webConfig);
     }
   },
 )
+
+async function checkMcp(cli, cwd, hasPlaywright) {
+  const server = spawn(process.execPath, [cli, 'mcp'], {
+    cwd,
+    stdio: ['pipe', 'pipe', 'inherit'],
+    timeout: 20000,
+  })
+  const closed = once(server, 'close')
+  const lines = createInterface({ input: server.stdout })[
+    Symbol.asyncIterator
+  ]()
+  let id = 0
+  const send = (message) =>
+    server.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
+  async function request(method, params = {}) {
+    send({ id: ++id, method, params })
+    const line = await lines.next()
+    assert.ok(!line.done, 'MCP exited before replying to ' + method)
+    const reply = JSON.parse(line.value)
+    assert.equal(reply.id, id)
+    assert.equal(reply.error, undefined)
+    return reply.result
+  }
+  try {
+    const info = await request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'consumer', version: '0' },
+    })
+    assert.deepEqual(info.serverInfo, { name: 'recovery-probe', version })
+    send({ method: 'notifications/initialized' })
+    const { tools } = await request('tools/list')
+    assert.equal(new Set(tools.map((tool) => tool.name)).size, 12)
+    if (!hasPlaywright) {
+      const result = await request('tools/call', {
+        name: 'find_page_reads',
+        arguments: { url: 'http://127.0.0.1:1/' },
+      })
+      assert.equal(result.isError, true)
+      assert.match(result.content[0].text, /npm install .*playwright/)
+      assert.match(result.content[0].text, /playwright install chromium/)
+      assert.deepEqual(await request('ping'), {})
+    }
+  } finally {
+    server.stdin.end()
+  }
+  assert.equal((await closed)[0], 0)
+}

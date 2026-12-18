@@ -6,6 +6,8 @@ Version 0.2.0 is the first npm release. Earlier 0.1.x revisions were repository-
 
 ## Unreleased
 
+- The MCP server starts and lists all 12 tools without Playwright. Browser checks load Playwright when called and explain how to install it if missing.
+
 - A runnable example checks whether a client that loses a reply recovers the original asynchronous job or silently starts the work again. It runs offline against a simulated export service, loses one status read with `createFaultFetch`, and judges the client by the jobs the service accepted, the retries it approved and the status reads behind the result, not by the files the client shows. Both a client that submits again and one that recovers show all four files, but only the second passes. `node examples/job-recovery.mjs` runs it. See [Job recovery](docs/job-recovery.md).
 
 ## 1.3.0 (2026-12-17)

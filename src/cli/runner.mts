@@ -1,3 +1,4 @@
+import { loadChromium } from '../targets/browser.mjs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Browser } from 'playwright'
@@ -110,7 +111,7 @@ const demonstrated = (apps: RunnerReport['apps']) =>
 
 async function runApps(config: RecoveryConfig | 'demo') {
   const demo = config === 'demo'
-  const { chromium } = await import('playwright')
+  const chromium = await loadChromium()
   const browser = await chromium.launch({ headless: true })
   let server: DemoServer | undefined
   try {
