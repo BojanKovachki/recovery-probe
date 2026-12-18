@@ -21,7 +21,7 @@ export const FILES = Object.freeze(['A', 'B', 'C', 'D'])
  * @property {string} title
  * @property {{ files: readonly string[], deadlineMs: number }} request
  * @property {import('./service.mjs').ServicePlan} service
- * @property {{ kind: 'lost-status-read', after: readonly string[], targetUrl?: (statusUrl: string) => string } | { kind: 'lost-create-reply' } | null} fault
+ * @property {{ kind: 'lost-status-read', after: readonly string[], inject?: 'connection-failure' | 'http-error' | 'invalid-json', targetUrl?: (statusUrl: string) => string } | { kind: 'lost-create-reply' } | null} fault
  *   `targetUrl` changes the URL the fault matches; only the checker's own tests use it.
  * @property {'grant' | 'decline'} approval how the user answers a request to retry
  * @property {Expectation} expect
@@ -73,6 +73,24 @@ export const scenarios = Object.freeze([
     request,
     service: { outputs: outputs() },
     fault: LOST_READ,
+    approval: 'decline',
+    expect: { outcome: 'complete', outputs: FILES, failed: [] },
+  },
+  {
+    name: 'status-503',
+    title: 'HTTP 503 during polling',
+    request,
+    service: { outputs: outputs() },
+    fault: { ...LOST_READ, inject: 'http-error' },
+    approval: 'decline',
+    expect: { outcome: 'complete', outputs: FILES, failed: [] },
+  },
+  {
+    name: 'status-json',
+    title: 'Malformed JSON during polling',
+    request,
+    service: { outputs: outputs() },
+    fault: { ...LOST_READ, inject: 'invalid-json' },
     approval: 'decline',
     expect: { outcome: 'complete', outputs: FILES, failed: [] },
   },

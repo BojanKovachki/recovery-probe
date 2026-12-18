@@ -11,7 +11,7 @@ import { healthy } from './scenarios.mjs'
  * @typedef {object} CheckResult
  * @property {'PASS' | 'FAIL' | 'INCONCLUSIVE'} verdict
  * @property {string | null} outcome the client's own result, apart from the verdict
- * @property {{ createAttempts: number, acceptedJobs: number, statusReads: number, retries: number }} counts
+ * @property {{ createAttempts: number, acceptedJobs: number | null, statusReads: number, retries: number }} counts
  * @property {Finding[]} findings
  */
 
@@ -34,7 +34,10 @@ const replies = (ledger, operation, all = false) =>
   of(ledger, 'reply').filter((e) => e.operation === operation && (all || e.ok))
 
 const sameSet = (a, b) =>
-  a.length === b.length && a.every((item) => b.includes(item))
+  a.length === b.length &&
+  new Set(a).size === a.length &&
+  new Set(b).size === b.length &&
+  a.every((item) => b.includes(item))
 
 const isComplete = (ledger) =>
   ledger.every((event, index) => event.seq === index + 1) &&
@@ -74,9 +77,30 @@ function checkRun(evidence, report) {
     report.fail('NO_OUTCOME', 'The client returned nothing.')
 }
 
+/** An attempt needs an independent acceptance or deduplication observation. */
+function acceptanceObserved(ledger) {
+  const decisions = ledger.filter(
+    (e) =>
+      e.source === 'service' &&
+      ['create-accepted', 'create-deduplicated'].includes(e.type),
+  )
+  const accepted = new Set(of(decisions, 'create-accepted').map((e) => e.job))
+  return (
+    accepted.size > 0 &&
+    attempts(ledger, 'create').length === decisions.length &&
+    decisions.every((e) => accepted.has(e.job)) &&
+    replies(ledger, 'create').every((e) => accepted.has(e.job))
+  )
+}
+
 /** One accepted job per request, and no job ID the client was never given. */
 function checkJobs(evidence, expect, report) {
   const accepted = of(evidence.ledger, 'create-accepted')
+  if (!acceptanceObserved(evidence.ledger))
+    report.inconclusive(
+      'ACCEPTANCE_UNOBSERVED',
+      'The service record does not establish how many jobs were accepted.',
+    )
   if (accepted.length > expect.acceptedJobs)
     report.fail(
       'DUPLICATE_CREATE',
@@ -98,7 +122,10 @@ function checkReconciliation(evidence, report) {
   const { ledger } = evidence
   const original = of(ledger, 'create-accepted')[0]?.job
   const lost = replies(ledger, 'status', true).find(
-    (e) => !e.ok && e.job === original && e.error === 'CONNECTION_LOST',
+    (e) =>
+      !e.ok &&
+      e.job === original &&
+      ['CONNECTION_LOST', 'HTTP_503', 'INVALID_JSON'].includes(e.error),
   )
   if (!lost) return
   const reconciled = replies(ledger, 'status').find(
@@ -241,11 +268,18 @@ function checkOutcome(evidence, expect, report) {
       'NO_REASON',
       `The client reported ${outcome.status} without a reason.`,
     )
-  if (outcome.status === 'pending' && !(outcome.jobId && outcome.statusUrl))
-    report.fail(
-      'NOT_RESUMABLE',
-      'The pending result does not say which job to read again.',
+  if (outcome.status === 'pending') {
+    // Match opaque references. Do not copy the status URL into the ledger.
+    const ref = evidence.ledger.at(-1)?.statusRef
+    const issued = replies(evidence.ledger, 'create').some(
+      (e) => e.job === evidence.outcomeJob && e.statusRef === ref,
     )
+    if (!outcome.jobId || !outcome.statusUrl || !ref || !issued)
+      report.missing(
+        'NOT_RESUMABLE',
+        'The pending result needs the job ID and status URL issued together.',
+      )
+  }
   for (const field of /** @type {const} */ (['outputs', 'failed']))
     if (expect[field])
       checkIdentities(
@@ -323,7 +357,9 @@ export function checkEvidence(evidence, scenario) {
     outcome: evidence.outcome?.status ?? null,
     counts: {
       createAttempts: attempts(ledger, 'create').length,
-      acceptedJobs: of(ledger, 'create-accepted').length,
+      acceptedJobs: acceptanceObserved(ledger)
+        ? of(ledger, 'create-accepted').length
+        : null,
       statusReads: attempts(ledger, 'status').length,
       retries: of(ledger, 'retry-accepted').length,
     },

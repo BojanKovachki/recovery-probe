@@ -35,7 +35,7 @@ if (process.argv.includes('--json')) {
   console.log(JSON.stringify(demo, null, 2))
 } else {
   console.log(
-    'One export of four files, A to D, from two clients in eight conditions.\n',
+    'One export of four files, A to D, from two clients in ten conditions.\n',
   )
   console.log(
     table([

@@ -518,3 +518,115 @@ test('the demo verifies itself, and the CLI prints the same result', async () =>
   )
   assert.deepEqual(JSON.parse(stdout), JSON.parse(JSON.stringify(demo)))
 })
+
+test('a stale resume URL cannot pass with the right job ID', async () => {
+  const result = await checkClient(async (api, request) => {
+    const outcome = await correctedClient(api, request)
+    if (outcome.status !== 'pending') return outcome
+    const stale = new URL(outcome.statusUrl)
+    stale.pathname = '/exports/stale-job/status'
+    return { ...outcome, statusUrl: stale.href }
+  }, scenario('deadline'))
+  assert.equal(result.control, 'PASS')
+  assert.equal(result.verdict, 'FAIL')
+  assert.ok(failures(result).includes('NOT_RESUMABLE'))
+})
+
+test('client replies alone cannot prove how many jobs were accepted', async () => {
+  const control = scenario('healthy')
+  const evidence = await exercise(correctedClient, control)
+  assert.equal(checkEvidence(evidence, control).verdict, 'PASS')
+  // An adapter with client-side observation only has a contiguous trace.
+  const ledger = evidence.ledger
+    .filter((e) => e.source !== 'service')
+    .map((e, i) => ({ ...e, seq: i + 1 }))
+  const result = checkEvidence({ ...evidence, ledger }, control)
+  assert.equal(result.verdict, 'INCONCLUSIVE')
+  assert.ok(codes(result).includes('ACCEPTANCE_UNOBSERVED'))
+  assert.equal(result.counts.acceptedJobs, null)
+})
+
+test('approval for D twice cannot authorize a retry of C and D', async () => {
+  const twoFailed = {
+    ...scenario('healthy'),
+    service: {
+      outputs: outputs({
+        C: { at: 3000, becomes: 'failed' },
+        D: { at: 4000, becomes: 'failed' },
+      }),
+    },
+    approval: /** @type {const} */ ('grant'),
+    expect: { ...scenario('healthy').expect, maxRetries: 1 },
+  }
+  assert.equal((await checkClient(correctedClient, twoFailed)).verdict, 'PASS')
+  const result = await checkClient(
+    (api, request) =>
+      correctedClient(
+        {
+          ...api,
+          requestApproval: (jobId) => api.requestApproval(jobId, ['D', 'D']),
+        },
+        request,
+      ),
+    twoFailed,
+  )
+  assert.equal(result.control, 'PASS')
+  assert.deepEqual(events(result, 'approval-decided')[0].targets, ['D', 'D'])
+  assert.deepEqual(events(result, 'retry-accepted')[0].targets, ['C', 'D'])
+  assert.equal(result.verdict, 'FAIL')
+  assert.ok(failures(result).includes('APPROVAL_FOR_OTHER_TARGETS'))
+})
+
+test('overlapping clients keep separate faults, budgets and acceptances', async () => {
+  const cases = [
+    ['status-503', 'HTTP_503'],
+    ['status-json', 'INVALID_JSON'],
+  ]
+  const results = await Promise.all(
+    cases.map(([name]) => checkClient(correctedClient, scenario(name))),
+  )
+  results.forEach((result, index) => {
+    assert.equal(result.verdict, 'PASS')
+    assert.equal(result.counts.acceptedJobs, 1)
+    assert.equal(result.evidence.fault.applied, true)
+    const replies = events(result, 'reply').filter(
+      (e) => e.operation === 'status',
+    )
+    assert.deepEqual(
+      replies.filter((e) => !e.ok).map((e) => e.error),
+      [cases[index][1]],
+    )
+    assert.ok(replies.at(-1).ok)
+    assert.ok(replies.every((e) => e.job === 'job-1'))
+  })
+})
+
+test('a fresh poller resumes a saved job after a client deadline', async () => {
+  const slow = {
+    ...scenario('healthy'),
+    service: { outputs: outputs({ D: { at: 9500, becomes: 'ready' } }) },
+  }
+  const result = await checkClient(async (api, request) => {
+    const first = await correctedClient(api, { ...request, deadlineMs: 8000 })
+    if (first.status !== 'pending') return first
+    const saved = JSON.stringify(first)
+    const resume = async (persisted) => {
+      const job = JSON.parse(persisted)
+      const final = await readUntil(api, job, settled)
+      return {
+        status: 'complete',
+        jobId: job.jobId,
+        outputs: Object.keys(final).filter((id) => final[id] === 'ready'),
+      }
+    }
+    return resume(saved)
+  }, slow)
+  assert.equal(result.control, 'PASS')
+  assert.equal(result.verdict, 'PASS')
+  assert.equal(result.counts.createAttempts, 1)
+  assert.ok(
+    events(result, 'attempt').some(
+      (e) => e.operation === 'status' && e.at >= 8000,
+    ),
+  )
+})

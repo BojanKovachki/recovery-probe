@@ -116,7 +116,12 @@ async function replyOf(response) {
     throw Object.assign(new Error(`HTTP ${response.status}`), {
       code: `HTTP_${response.status}`,
     })
-  return response.json()
+  try {
+    return await response.json()
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    throw Object.assign(error, { code: 'INVALID_JSON' })
+  }
 }
 
 const jobOfUrl = (ledger, statusUrl) => {
@@ -154,7 +159,7 @@ function createLostRead(fault, service, ledger) {
       probe = createFaultFetch(service.fetch, {
         url: fault.targetUrl?.(statusUrl) ?? statusUrl,
         method: 'GET',
-        kind: 'connection-failure',
+        kind: fault.inject ?? 'connection-failure',
         count: 1,
       })
       ledger.record('harness', 'fault-armed', {
@@ -229,6 +234,7 @@ function createApi({ scenario, service, ledger, clock, lostRead, guard }) {
           ledger.record('client', 'reply', {
             operation: 'create',
             job: ledger.known('job', reply.jobId),
+            statusRef: ledger.alias('status', reply.statusUrl),
             ok: true,
           })
           return sealed(reply)
@@ -380,6 +386,7 @@ export async function exercise(client, scenario, options = {}) {
   ledger.record('harness', 'exercise-ended', {
     outcome: outcome?.status ?? null,
     job: outcomeJob,
+    statusRef: ledger.known('status', outcome?.statusUrl),
     stopped: guard.stopped,
   })
   ledger.close()

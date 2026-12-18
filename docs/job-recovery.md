@@ -35,7 +35,7 @@ The service accepted two jobs for one request, so the check fails the unsafe cli
 
 - **The service** is an in-memory `fetch` function for `https://jobs.invalid`, a name that never resolves. It answers only its own routes, refuses every other request and never calls the global `fetch`. Its outputs become ready, fail or stay pending on a schedule each scenario sets.
 - **Time** is the harness's clock: each call takes 50 ms, and the client's `sleep` moves the clock on without waiting, so a run that spans 20 seconds takes milliseconds.
-- **A lost status read** uses `createFaultFetch` from `recovery-probe/fetch`. Once a status read shows A, B and C ready and D not yet, the harness arms one `connection-failure` on that job's exact status URL, query string included. The next read of it fails before it reaches the service. `assertApplied()` is checked after every run, even one that ended early, and a fault that never fired makes the run inconclusive.
+- **A lost status read** uses `createFaultFetch` from `recovery-probe/fetch`. Once a status read shows A, B and C ready and D not yet, the harness arms one `connection-failure` on that job's exact status URL, query string included. Two more scenarios use that same trigger for an HTTP 503 or malformed JSON. The next read of it fails before it reaches the service. `assertApplied()` is checked after every run, even one that ended early, and a fault that never fired makes the run inconclusive.
 - **A lost create reply** is scripted in the service: it accepts and records the job, then drops the reply. A network fault can't do this, because it stops the request before the service sees it.
 
 ### A lost read is not a lost create reply
@@ -65,9 +65,10 @@ A proven violation fails the run even when something else is inconclusive. A rul
 | `WRONG_RETRY_TARGET` | A retried output wasn't shown failed on that job since its last retry. |
 | `UNCONFIRMED_COMPLETION` | The client reported `complete` without a status read, after its last retry, showing every output it listed ready. |
 | `OUTPUT_MISSING`, `OUTPUT_DUPLICATED`, `OUTPUT_UNEXPECTED`, `OUTPUT_ORDER` | The outputs or failures listed differ from the expected IDs. A substituted ID shows as one missing and one unexpected. Order is checked only when the scenario sets `ordered`. |
-| `OUTCOME_MISMATCH`, `NO_REASON`, `NOT_RESUMABLE` | The wrong result, a stop without a reason, or a pending result without the job to read again. |
+| `OUTCOME_MISMATCH`, `NO_REASON`, `NOT_RESUMABLE` | The wrong result, a stop without a reason, or a pending result without the matching job ID and status URL. |
 | `READ_BUDGET_EXCEEDED`, `RETRY_BUDGET_EXCEEDED`, `DEADLINE_EXCEEDED`, `UNBOUNDED_CALLS` | Too many reads or retries, a call after the client's deadline, or calls until the harness stopped the client. |
 | `CLIENT_THREW`, `NO_OUTCOME` | The client threw, or returned nothing. |
+| `ACCEPTANCE_UNOBSERVED` | Inconclusive when the service record cannot establish the accepted job count. The count is then `null`. |
 | `FAULT_NOT_TRIGGERED`, `CONTROL_FAILED`, `TRACE_INCOMPLETE`, `HARNESS_INTERRUPTED`, `HARNESS_TIMEOUT` | Inconclusive: the planned fault didn't happen, the healthy control didn't pass, or the run can't be verified. |
 
 Every scenario runs after the healthy control, each on a fresh service. A client that fails the control can still fail a scenario, but it can't pass one.
@@ -78,6 +79,7 @@ Every scenario runs after the healthy control, each on a fresh service. A client
 | --- | --- |
 | Healthy control | One job, A to D, no retry. Both clients pass. |
 | Lost status read, D already ready | Reads the same job again and returns A to D, with no second create and no retry. |
+| HTTP 503 or malformed JSON during polling | Reads the original job again within the budget. |
 | Lost status read, D failed, approval declined | Keeps A to C, reports D failed and stops without a retry. |
 | Lost status read, D failed, approval granted | Retries only D, once, and confirms A to D on the same job. |
 | Create accepted, reply lost | Reports `unknown`, with no job ID and no second create. |
@@ -116,6 +118,14 @@ for (const scenario of scenarios) {
 ```
 
 To check a client written against your own service's API, give it an adapter that turns these calls into its own. For another workload, change `service.mjs` and the calls in `harness.mjs`, and keep the events the rules read: `create-accepted`, the client's `attempt` and `reply` events, `approval-decided` and `retry-accepted`. Each scenario's `expect` sets the outcome, outputs and bounds it should end with.
+
+### Reuse the checker with an existing SDK
+
+If the SDK accepts a fetch implementation, keep its submit and polling logic intact. Point it at a local service through that transport. Record attempts at the transport boundary and accepted work inside the service. When testing a lost acknowledgement, drop the reply **after** the service records the job.
+
+For a different protocol you can adapt the observations instead of rewriting the client. Pass the resulting `Evidence` and `Scenario` objects to `checkEvidence` in `check.mjs`. See the types in `harness.mjs` and `scenarios.mjs`. Start and end the trace explicitly, number events consecutively, and use the same opaque job aliases on both sides. Record a service decision for each create attempt, including deduplicated ones. When testing resume, use a matching opaque `statusRef` on the create reply and the pending result's final event. Keep actual URLs out of the report.
+
+Run a healthy control separately before interpreting a custom trace. A client log alone cannot prove how many jobs the service accepted. The checker can identify missing decisions but cannot authenticate the records you supply. A second accepted job in a fixture that does no deduplication says nothing about a live service's billing.
 
 ## What it proves, and where it stops
 
