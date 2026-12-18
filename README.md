@@ -23,7 +23,9 @@ npx playwright install chromium
 npx recovery-probe demo
 ```
 
-Version `1.3.0` adds [POST read checks](docs/discovery.md#configuration), [network throttling](docs/net.md#a-slow-link), IPC observations of up to 10 minutes and [reopened-row detection](docs/observe.md#finished-rows-and-row_reopened). For IPC captures longer than 2 minutes, update the development hook too. See the [release notes](CHANGELOG.md#130-2026-12-17).
+Version `1.4.0` starts the [MCP server](docs/mcp.md) and lists its 12 tools without Playwright. Browser checks still need Playwright and Chromium. The experimental [job recovery example](docs/job-recovery.md) shows how a client can return the right files while starting a second job. See the [release notes](CHANGELOG.md#140-2026-12-18).
+
+For IPC captures longer than 2 minutes, use the development hook from 1.3.0 or later.
 
 ### Plan checks for a code change
 
@@ -73,7 +75,7 @@ Each run saves an HTML and JSON report. Run the same command again to repeat the
 ```json
 {
   "mcpServers": {
-    "recovery-probe": { "command": "npx", "args": ["recovery-probe", "mcp"] }
+    "recovery-probe": { "command": "npx", "args": ["-y", "recovery-probe", "mcp"] }
   }
 }
 ```
