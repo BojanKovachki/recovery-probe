@@ -102,7 +102,7 @@ test('profile recovers after a 503', async ({ page }) => {
 })
 ```
 
-If nothing matches, `withFault` throws `FAULT_NOT_TRIGGERED` instead of passing. For code that takes a `fetch` function there's `createFaultFetch`. See [API](docs/api.md).
+If nothing matches, `withFault` throws `FAULT_NOT_TRIGGERED` instead of passing. For code that takes a `fetch` function there's `createFaultFetch`. See [API](docs/api.md), and [Job recovery](docs/job-recovery.md) for a client that must recover an asynchronous job after a lost reply without starting it again.
 
 ## How it decides
 

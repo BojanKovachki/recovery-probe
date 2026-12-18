@@ -89,6 +89,8 @@ test(
         'examples/ci/run.mjs',
         'examples/ci/verify.mjs',
         'examples/ci/scenario.json',
+        'examples/job-recovery.mjs',
+        'examples/job-recovery/check.mjs',
       ])
         assert.ok(
           packed.files.some((file) => file.path === path),
@@ -397,6 +399,21 @@ void checkWeb(webConfig);
         { cwd: consumer, timeout: 10000 },
       )
       assert.match(repairHelp.stdout, /--allow-source-upload/)
+      // Imports recovery-probe/fetch the way a copy in a consumer's tests would.
+      const jobRecovery = await exec(
+        process.execPath,
+        [
+          join(
+            consumer,
+            'node_modules',
+            'recovery-probe',
+            'examples',
+            'job-recovery.mjs',
+          ),
+        ],
+        { cwd: consumer, timeout: 10000 },
+      )
+      assert.match(jobRecovery.stdout, /^Demonstration verified/m)
       const versionResult = await exec(process.execPath, [cli, '--version'], {
         cwd: consumer,
         timeout: 10000,
